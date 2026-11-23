@@ -1,0 +1,17 @@
+[Unit]
+Description=GNSS boot-window watch (30 min capture, timestamped)
+After=multi-user.target uconsole-4g-gps.service
+Wants=uconsole-4g-gps.service
+
+[Service]
+Type=oneshot
+# Runs unattended from boot so the first minutes after the module's VBAT cycle
+# are covered even if nobody is logged in.
+ExecStartPre=/bin/sh -c 'for i in $(seq 1 60); do [ -c /dev/ttyUSB3 ] && exit 0; sleep 2; done; exit 1'
+ExecStart=/usr/bin/python3 /usr/lib/uconsole-r01/gnss-port-scan.py /dev/ttyUSB3 1800
+StandardOutput=append:/var/log/gnss-boot-watch.log
+StandardError=append:/var/log/gnss-boot-watch.log
+TimeoutStartSec=2400
+
+[Install]
+WantedBy=multi-user.target

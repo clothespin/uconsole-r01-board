@@ -1,0 +1,17 @@
+[Unit]
+Description=Apply Wi-Fi power-save mode to wlan0 (config: /etc/uconsole-r01/wifi-power)
+Documentation=file:///etc/uconsole-r01/power.md
+# iwd brings the interface up; networkd configures it.  Ordering only - if neither
+# is installed the script still waits for wlan0 itself.
+After=iwd.service systemd-networkd.service
+Wants=iwd.service
+
+[Service]
+Type=oneshot
+RemainAfterExit=yes
+ExecStart=/usr/lib/uconsole-r01/wifi-power.sh
+# Re-applied on every boot and after `iwd` restarts the interface.
+Restart=no
+
+[Install]
+WantedBy=multi-user.target

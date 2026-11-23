@@ -1,0 +1,19 @@
+[Unit]
+# Stopped together with the modem by `systemctl stop uconsole-4g.target`.
+PartOf=uconsole-4g.target
+Description=Run the GNSS acceptance gates and record the result
+Documentation=file:/root/docs/13-gps-gnss.md
+After=gpsd.service uconsole-4g-gps.service
+# Started by udev when the modem's NMEA port or a USB GNSS receiver appears, so a
+# receiver that is plugged in on the bench is graded without anyone typing.
+
+[Service]
+Type=oneshot
+ExecStart=/usr/bin/r01-gnss-gate
+# A failing gate is information, not a unit failure: the gate tool exits 1..4
+# when a gate fails, and that must not mark the boot degraded.
+SuccessExitStatus=1 2 3 4
+StandardOutput=append:/var/log/gnss-accept.log
+StandardError=append:/var/log/gnss-accept.log
+TimeoutStartSec=180
+Nice=10

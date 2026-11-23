@@ -1,0 +1,14 @@
+[Unit]
+Description=sshd wedge sampler (records state to /dev/shm every 20 s)
+Documentation=file:///etc/uconsole-r01/sshd-wedge.md
+After=sshd.service
+[Service]
+Type=simple
+ExecStart=/usr/lib/uconsole-r01/ssh-watch.sh
+Restart=always
+RestartSec=5
+Nice=10
+# pure observation: it must never be able to hold up shutdown or the login path
+IOSchedulingClass=idle
+[Install]
+WantedBy=multi-user.target

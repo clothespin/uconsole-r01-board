@@ -1,0 +1,6 @@
+[Unit]
+Description=Append a battery sample to /var/log/battery-curve.log
+
+[Service]
+Type=oneshot
+ExecStart=/usr/lib/uconsole-r01/battery-log.sh

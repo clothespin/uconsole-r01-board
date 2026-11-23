@@ -1,0 +1,19 @@
+[Unit]
+Description=GNSS reception soak log (one CSV row per minute)
+Documentation=file:/root/docs/13-gps-gnss.md
+After=uconsole-4g-power.service gpsd.service
+# Not WantedBy: the soak is a diagnostic aid. Enable it explicitly when
+# reception is under investigation:  systemctl enable --now uconsole-gnss-soak
+
+[Service]
+Type=simple
+ExecStart=/usr/bin/python3 /usr/lib/uconsole-r01/gnss-soak.py
+Restart=always
+RestartSec=30
+# restart once a day so a wedged gpsd connection cannot leave the log silent
+RuntimeMaxSec=86400
+Nice=10
+IOWeight=50
+
+[Install]
+# Deliberately not in multi-user.target: start it by hand on the bench.

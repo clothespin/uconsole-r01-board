@@ -1,0 +1,12 @@
+[Unit]
+# Stopped together with the modem by `systemctl stop uconsole-4g.target`.
+PartOf=uconsole-4g.target
+Description=Check the cellular link and redial if it died
+Wants=uconsole-4g-data.service
+# Deliberately no After=: the whole point is to notice when the data unit is
+# stuck activating or dead, so it must not be ordered behind it.
+
+[Service]
+Type=oneshot
+ExecStart=/usr/lib/uconsole-r01/4g-watchdog.sh
+TimeoutStartSec=90

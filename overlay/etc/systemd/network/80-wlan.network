@@ -1,0 +1,12 @@
+# iwd handles WPA/802.1X; systemd-networkd owns addressing. Connect with:  iwctl
+[Match]
+Name=wlan0
+
+[Network]
+DHCP=yes
+IPv6PrivacyExtensions=yes
+
+[DHCP]
+UseDomains=true
+RouteMetric=10
+ClientIdentifier=mac

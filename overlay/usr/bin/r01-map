@@ -1,0 +1,511 @@
+#!/usr/bin/env python3
+"""r01-map - draw the current GPS position as a text map in the console.
+
+    r01-map                  # ~1.2 km wide, street names labelled
+    r01-map -r 300           # 600 m wide, more detail
+    r01-map --raster         # OSM tile + chafa instead (pixel look, no labels)
+
+At 60x20 cells a 256 px tile is four pixels per character, so tile labels turn
+to mush.  This draws OpenStreetMap *vector* data instead: roads become lines,
+names are placed along them where there is room, and the fix is pinned in the
+middle in red.  Colours: arterials bright grey, minor roads dim, labels white.
+
+A terminal cell is about twice as wide as it is tall, so the window is a strip:
+`-r` is the half-width in metres, and the height follows from the cell shape.
+Data comes from Overpass and is cached in /var/cache/r01-map, because Overpass
+takes 30-40 s on a slow link.  Caches expire after a week.
+"""
+import argparse
+import importlib.util
+import json
+import math
+import os
+import re
+import shutil
+import subprocess
+import sys
+import tempfile
+import time
+import urllib.parse
+import urllib.request
+
+UA = "uconsole-r01-map/1.0 (personal device)"
+# Ordered by what actually answers from this device: overpass-api.de returns
+# 504 after ~50 s here, kumi.systems answers in ~4 s.  Each try is capped so a
+# dead mirror costs 30 s, not 70.
+# Ordered by what actually answers from this device, with generous timeouts:
+# Overpass is slow here and the mirror that wins changes day to day.
+OVERPASS = [
+    ("https://overpass.kumi.systems/api/interpreter", 90),
+    ("https://overpass-api.de/api/interpreter", 90),
+    ("https://maps.mail.ru/osm/tools/overpass/api/interpreter", 60),
+]
+
+# Only roads that can be drawn at this size; asking for every footway makes the
+# reply several times larger and the mirror slower for no visible gain.
+HIGHWAYS = ("motorway|trunk|primary|secondary|tertiary|unclassified|"
+            "residential|living_street|service|pedestrian")
+CACHE = os.environ.get("R01_MAP_CACHE", "/var/cache/r01-map")
+GNSS_LOG = "/var/log/gnss.log"
+
+CLASSES = {
+    "motorway": 9, "trunk": 9, "primary": 8, "secondary": 7, "tertiary": 6,
+    "unclassified": 5, "residential": 4, "living_street": 4, "service": 3,
+    "pedestrian": 3, "footway": 2, "path": 2, "cycleway": 2, "track": 2,
+    "steps": 1,
+}
+RESET = "\x1b[0m"
+GREY = "\x1b[38;5;250m"
+DIM = "\x1b[38;5;243m"
+LABEL = "\x1b[38;5;255m"
+PIN = "\x1b[38;5;196m"
+SCALE = "\x1b[38;5;245m"
+
+ABBREV = [
+    ("Northeast ", "NE "), ("Northwest ", "NW "), ("Southeast ", "SE "),
+    ("Southwest ", "SW "), ("North ", "N "), ("South ", "S "), ("East ", "E "),
+    ("West ", "W "), ("Street", "St"), ("Avenue", "Ave"), ("Boulevard", "Blvd"),
+    ("Drive", "Dr"), ("Road", "Rd"), ("Place", "Pl"), ("Court", "Ct"),
+    ("Lane", "Ln"), ("Highway", "Hwy"), ("Parkway", "Pkwy"), ("Terrace", "Ter"),
+]
+
+
+def die(msg, code=1):
+    print(f"r01-map: {msg}", file=sys.stderr)
+    sys.exit(code)
+
+
+def short_name(name):
+    for long, short in ABBREV:
+        name = name.replace(long, short)
+    return name.strip()
+
+
+# ---------------------------------------------------------------- fix sources
+def fix_from_gpsd():
+    if not shutil.which("gpspipe"):
+        return None
+    try:
+        out = subprocess.run(["gpspipe", "-w", "-n", "40"], capture_output=True,
+                             text=True, timeout=15).stdout
+    except (subprocess.SubprocessError, OSError):
+        return None
+    lat = lon = None
+    for line in out.splitlines():
+        m = re.search(r'"lat":([-\d.]+).*?"lon":([-\d.]+)', line)
+        if m:
+            lat, lon = float(m.group(1)), float(m.group(2))
+    return (lat, lon) if lat is not None else None
+
+
+def parse_gga(line):
+    """Return (lat, lon, quality, sats, epoch) for a $GPGGA line, or None."""
+    idx = line.find("$GPGGA")
+    if idx < 0:
+        return None
+    stamp = None
+    m = re.match(r"(\d{4}-\d\d-\d\dT\d\d:\d\d:\d\d)", line)
+    if m:
+        try:
+            stamp = time.mktime(time.strptime(m.group(1), "%Y-%m-%dT%H:%M:%S"))
+        except ValueError:
+            stamp = None
+    body = line[idx + 7:].split(",")
+    try:
+        quality = int(body[5])
+        lat_raw, ns, lon_raw, ew = body[1], body[2], body[3], body[4]
+        sats = int(body[6] or 0)
+        if quality == 0 or not lat_raw or not lon_raw:
+            return None
+        lat = int(lat_raw[:2]) + float(lat_raw[2:]) / 60
+        lon = int(lon_raw[:3]) + float(lon_raw[3:]) / 60
+        return ((-lat if ns == "S" else lat), (-lon if ew == "W" else lon),
+                quality, sats, stamp)
+    except (ValueError, IndexError):
+        return None
+
+
+def fix_from_log(path=GNSS_LOG, tail=1_500_000):
+    """Newest valid fix in the log, plus the rotation file when present.
+
+    The logger rotates at 8 MiB, so a fix from an hour ago can already be in
+    gnss.log.1 - which is fine: a fix two hours old still says where the box was
+    and, with its age shown, is honest about it.
+    """
+    best = None
+    for p in (path + ".1", path):
+        try:
+            with open(p, "rb") as fh:
+                fh.seek(0, os.SEEK_END)
+                fh.seek(max(0, fh.tell() - tail))
+                data = fh.read().decode("utf-8", "replace")
+        except OSError:
+            continue
+        per_line = max(1, len(data) // 20_000)
+        for line in reversed(data.splitlines()[::per_line]):
+            got = parse_gga(line)
+            if got and (best is None or (got[4] or 0) > (best[4] or 0)):
+                best = got
+    return best
+
+
+# ------------------------------------------------------------------ overpass
+def bbox_for(lat, lon, cols, rows, half_width):
+    """Window the canvas will show, plus a margin so edge roads are included."""
+    m_per_col = 2 * half_width / cols
+    m_per_row = 2 * m_per_col
+    half_h = rows * m_per_row / 2
+    dlat = (half_h * 1.05) / 111320.0
+    dlon = (half_width * 1.05) / (111320.0 * math.cos(math.radians(lat)))
+    return lat - dlat, lon - dlon, lat + dlat, lon + dlon
+
+
+def overpass_ways(s, w, n, e, max_age=7 * 24 * 3600, refresh=False,
+                  retries=3):
+    key = f"{s:.3f}_{w:.3f}_{n:.3f}_{e:.3f}.json"
+    path = os.path.join(CACHE, key)
+    cached = None
+    try:
+        with open(path) as fh:
+            data = json.load(fh)
+        cached = data["elements"] if isinstance(data, dict) else data
+        if time.time() - os.path.getmtime(path) < max_age or not refresh:
+            return cached
+    except (OSError, ValueError):
+        pass
+
+    query = (f"[out:json][timeout:60];"
+             f'way({s:.6f},{w:.6f},{n:.6f},{e:.6f})'
+             f'[highway~"^({HIGHWAYS})$"][name];'
+             f"out tags geom;")
+    last = None
+    print("r01-map: fetching map data", file=sys.stderr)
+    for attempt in range(retries):
+        for url, timeout in OVERPASS:
+            try:
+                req = urllib.request.Request(
+                    url, data=urllib.parse.urlencode({"data": query}).encode(),
+                    headers={"User-Agent": UA})
+                with urllib.request.urlopen(req, timeout=timeout) as r:
+                    ways = json.load(r)["elements"]
+            except Exception as exc:                  # noqa: BLE001
+                last = exc
+                continue
+            try:
+                os.makedirs(CACHE, exist_ok=True)
+                tmp = path + ".tmp"
+                with open(tmp, "w") as fh:
+                    json.dump(ways, fh)
+                os.replace(tmp, path)
+            except OSError:
+                pass
+            return ways
+        if attempt + 1 < retries:
+            time.sleep(15 * (attempt + 1))            # overpass is busy, not down
+    if cached is not None:
+        return cached                                 # stale beats nothing
+    raise RuntimeError(str(last))
+
+
+# -------------------------------------------------------------------- canvas
+class Canvas:
+    def __init__(self, cols, rows, lat, lon, half_width):
+        self.cols, self.rows = cols, rows
+        self.lat, self.lon = lat, lon
+        self.m_per_col = 2 * half_width / cols
+        self.m_per_row = 2 * self.m_per_col
+        self.native = [[" "] * cols for _ in range(rows)]
+        self.color = [[""] * cols for _ in range(rows)]
+
+    def cell(self, plat, plon):
+        dy = (plat - self.lat) * 111320.0
+        dx = (plon - self.lon) * 111320.0 * math.cos(math.radians(self.lat))
+        col = int(round(self.cols / 2 + dx / self.m_per_col))
+        row = int(round(self.rows / 2 - dy / self.m_per_row))
+        return col, row
+
+    def put(self, col, row, ch, color):
+        if 0 <= row < self.rows and 0 <= col < self.cols:
+            self.native[row][col] = ch
+            self.color[row][col] = color
+
+    def line(self, a, b, ch, color):
+        (x0, y0), (x1, y1) = a, b
+        dx, dy = abs(x1 - x0), -abs(y1 - y0)
+        sx = 1 if x0 < x1 else -1
+        sy = 1 if y0 < y1 else -1
+        err = dx + dy
+        while True:
+            self.put(x0, y0, ch, color)
+            if x0 == x1 and y0 == y1:
+                break
+            e2 = 2 * err
+            if e2 >= dy:
+                err += dy
+                x0 += sx
+            if e2 <= dx:
+                err += dx
+                y0 += sy
+
+    def _fits(self, text, start, row, allowed):
+        """True if text fits at (start,row) over blanks or cells in `allowed`."""
+        if start < 1 or start + len(text) > self.cols - 1:
+            return False
+        for j in range(start, start + len(text)):
+            cell = self.native[row][j]
+            if cell not in " " and cell not in allowed:
+                return False
+        return True
+
+    def label_along(self, text, geom):
+        """Put the name on the road itself, the way paper maps do.
+
+        Horizontal stretches get the text written along the line (it replaces
+        the road characters).  For a road that runs mostly vertically the name
+        goes on the nearest blank row, so it still reads left to right.
+        """
+        pts = [self.cell(g["lat"], g["lon"]) for g in geom]
+        if len(pts) < 2 or not text:
+            return False
+
+        # longest horizontal run of this way's cells
+        rows = {}
+        for col, row in pts:
+            rows.setdefault(row, []).append(col)
+        mid_col = self.cols // 2
+        best = (0, None, None, -1e9)
+        for row, cols_ in rows.items():
+            cols_.sort()
+            run_start = prev = cols_[0]
+            for c in cols_[1:] + [None]:
+                length = prev - run_start + 1
+                # prefer long runs, and among them the one nearest the fix
+                score = length - abs((run_start + length / 2) - mid_col) / 4.0
+                if length > best[0] and score > best[3]:
+                    best = (length, run_start, row, score)
+                if c is None or c - prev > 2:
+                    run_start = prev = c
+                else:
+                    prev = c
+        length, run_start, row, _score = best
+        if length >= len(text) + 1 and row is not None:
+            start = run_start + (length - len(text)) // 2
+            if self._fits(text, start, row, "-=."):
+                for i, ch in enumerate(text):
+                    self.put(start + i, row, ch, LABEL)
+                return True
+
+        # vertical-ish: nearest row where the name fits over blanks
+        mid = len(pts) // 2
+        col, row = pts[mid]
+        for delta in (0, 1, -1, 2, -2, 3, -3, 4, -4):
+            r = row + delta
+            if not 0 <= r < self.rows:
+                continue
+            for start in (col + 2, col - len(text) - 1):
+                if self._fits(text, start, r, ""):
+                    for i, ch in enumerate(text):
+                        self.put(start + i, r, ch, LABEL)
+                    return True
+        return False
+
+    def render(self):
+        out = []
+        for row in range(self.rows):
+            line, cur = [], None
+            for col in range(self.cols):
+                c = self.color[row][col] or GREY
+                if c != cur:
+                    line.append(RESET + c)
+                    cur = c
+                line.append(self.native[row][col])
+            out.append("".join(line) + RESET)
+        return "\n".join(out)
+
+
+def draw(ways, canvas):
+    roads = []
+    for way in ways:
+        geom = way.get("geometry") or []
+        if len(geom) < 2:
+            continue
+        tags = way.get("tags", {})
+        roads.append((CLASSES.get(tags.get("highway", ""), 1),
+                      short_name(tags.get("name", "")), geom))
+    roads.sort(key=lambda r: -r[0])
+
+    for prio, _name, geom in roads:
+        ch = "=" if prio >= 7 else ("-" if prio >= 4 else ".")
+        color = GREY if prio >= 4 else DIM
+        pts = [canvas.cell(g["lat"], g["lon"]) for g in geom]
+        for a, b in zip(pts, pts[1:]):
+            canvas.line(a, b, ch, color)
+
+    placed = set()
+    for prio, name, geom in roads:
+        if not name or name in placed or prio < 4:
+            continue
+        if canvas.label_along(name, geom):
+            placed.add(name)
+
+    canvas.put(canvas.cols // 2, canvas.rows // 2, "\u25cf", PIN)
+
+
+def scale_bar(canvas):
+    target = 100.0
+    cells = max(2, int(round(target / canvas.m_per_col)))
+    return "-" * cells + f" {int(round(cells * canvas.m_per_col))} m"
+
+
+def main():
+    ap = argparse.ArgumentParser()
+    ap.add_argument("-r", "--half-width", type=float, default=600.0,
+                    help="half the map width in metres (default 600)")
+    ap.add_argument("-s", "--size", help="COLSxROWS (default: the terminal)")
+    ap.add_argument("--lat", type=float)
+    ap.add_argument("--lon", type=float)
+    ap.add_argument("--max-age", type=int, default=86_400,
+                    help="reject a logged fix older than this many seconds "
+                         "(default 24 h; 0 = accept any)")
+    ap.add_argument("--raster", action="store_true")
+    ap.add_argument("--raster-style", default="sextant",
+                    choices=["block", "quad", "sextant", "half", "ascii",
+                             "braille", "vhalf"],
+                    help="chafa symbol class for --raster (default sextant)")
+    ap.add_argument("--warm", action="store_true",
+                    help="only fill the cache for this area, print nothing")
+    ap.add_argument("--zoom", type=int, default=16)
+    args = ap.parse_args()
+
+    age = None
+    if args.lat is not None and args.lon is not None:
+        (lat, lon), source = (args.lat, args.lon), "given"
+    else:
+        fix, source = fix_from_gpsd(), "gpsd"
+        if fix:
+            (lat, lon) = fix
+        else:
+            got = fix_from_log()
+            if got:
+                lat, lon, quality, sats, stamp = got
+                source = f"gnss.log q{quality}/{sats}sat"
+                if stamp:
+                    age = time.time() - stamp
+                    source += f" {int(age // 60)} min old"
+            else:
+                die("no fix: gpsd has none and no valid $GPGGA in the log; "
+                    "run r01-gnss-log to watch for satellites")
+        if age is not None and age > args.max_age:
+            die(f"newest fix is {int(age // 60)} min old "
+                f"(limit {args.max_age // 60} min); use --max-age 0 for any age")
+
+    if args.size:
+        cols, rows = (int(x) for x in args.size.lower().split("x"))
+    else:
+        cols, rows = int(os.environ.get("COLUMNS") or 0), int(os.environ.get("LINES") or 0)
+        if not cols or not rows:
+            try:
+                out = subprocess.run(["stty", "size"], capture_output=True, text=True)
+                rows, cols = (int(x) for x in out.stdout.split())
+            except Exception:                       # noqa: BLE001
+                cols, rows = 80, 24
+    rows -= 2                                       # header + footer
+
+    if args.raster:
+        return raster_mode(lat, lon, args.zoom, cols, rows, args.raster_style)
+
+    s, w, n, e = bbox_for(lat, lon, cols, rows, args.half_width)
+    try:
+        ways = overpass_ways(s, w, n, e, refresh=args.warm)
+    except RuntimeError as exc:
+        print(f"No map data ({exc}); using the raster tile instead.", file=sys.stderr)
+        return raster_mode(lat, lon, args.zoom, cols, rows, args.raster_style)
+    if args.warm:
+        print(f"r01-map: cached {len(ways)} ways for "
+              f"{lat:.4f},{lon:.4f}", file=sys.stderr)
+        return
+
+    canvas = Canvas(cols, rows, lat, lon, args.half_width)
+    draw(ways, canvas)
+
+    names = sorted({short_name(w.get("tags", {}).get("name", "")) for w in ways} - {""})
+    width_km = 2 * args.half_width / 1000
+    height_m = rows * canvas.m_per_row
+    print(f"[{lat:.5f}, {lon:.5f}]  {width_km:.2f} x {height_m / 1000:.2f} km  "
+          f"fix from {source}  ({len(names)} named roads)")
+    print(canvas.render())
+    print(f"{SCALE}\u2191N  {scale_bar(canvas)}{RESET}  " + ", ".join(names[:8]) +
+          ("…" if len(names) > 8 else ""))
+
+
+def raster_mode(lat, lon, zoom, cols, rows, style="block"):
+    if not shutil.which("chafa"):
+        die("chafa is not installed (pacman -S chafa)")
+    n = 2 ** zoom
+    x = int((lon + 180.0) / 360.0 * n)
+    y = int((1.0 - math.asinh(math.tan(math.radians(lat))) / math.pi) / 2.0 * n)
+
+    # The window is a strip, so fetch enough tiles to cover it: a 256 px tile
+    # stretched across 78 cells is four pixels per character and loses exactly
+    # the detail the higher-resolution symbol sets are for.
+    aspect = (cols / 2.0) / rows if rows else 1.0     # cells are ~1:2
+    wide = max(1, int(round(aspect)))
+    have_pil = importlib.util.find_spec("PIL") is not None
+    have_ffmpeg = shutil.which("ffmpeg") is not None
+    if wide > 1 and not (have_pil or have_ffmpeg):
+        wide = 1            # no stitcher installed: one tile, keep the scale honest 
+    files = []
+    try:
+        for i in range(wide):
+            url = (f"https://tile.openstreetmap.org/{zoom}/{x + i}/{y}.png")
+            req = urllib.request.Request(url, headers={"User-Agent": UA})
+            with urllib.request.urlopen(req, timeout=25) as r:
+                fh = tempfile.NamedTemporaryFile(suffix=f"-{i}.png", delete=False)
+                fh.write(r.read())
+                fh.close()
+                files.append(fh.name)
+        if len(files) == 1:
+            png = files[0]
+        else:
+            png = files[0].replace("-0.png", "-strip.png")
+            if have_pil:
+                subprocess.run(["python3", "-", png] + files, input=STITCH,
+                               text=True, check=True)
+            else:
+                cmd = ["ffmpeg", "-loglevel", "error", "-y"]
+                for f in files:
+                    cmd += ["-i", f]
+                cmd += ["-filter_complex", f"hstack=inputs={len(files)}", png]
+                subprocess.run(cmd, check=True)
+
+        print(f"[{lat:.5f}, {lon:.5f}]  z{zoom} tiles {x},{y} +{wide}  ({style})")
+        sys.stdout.flush()
+        subprocess.run(["chafa", "--format=symbols", "--colors=256",
+                        "--color-space=din99d", "--dither=none",
+                        f"--symbols={style}", f"--size={cols}x{rows}", png],
+                       check=False)
+    finally:
+        for f in files:
+            os.unlink(f)
+        if "png" in locals() and os.path.exists(png) and png not in files:
+            os.unlink(png)
+
+
+STITCH = """
+import sys
+from PIL import Image
+out, *parts = sys.argv[1:]
+ims = [Image.open(p) for p in parts]
+w = sum(i.width for i in ims)
+h = max(i.height for i in ims)
+canvas = Image.new("RGB", (w, h))
+x = 0
+for i in ims:
+    canvas.paste(i, (x, 0))
+    x += i.width
+canvas.save(out)
+"""
+
+
+if __name__ == "__main__":
+    main()

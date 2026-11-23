@@ -1,0 +1,6 @@
+# Keep NetworkManager and ModemManager off the SIM7600G-H: uconsole-4g-data.service
+# owns the QMI call, and a competing CTL client makes qmicli client allocation
+# time out ("CID allocation failed in the CTL client").
+SUBSYSTEM=="net", KERNEL=="wwan*", ENV{NM_UNMANAGED}="1"
+SUBSYSTEM=="usb", KERNEL=="cdc-wdm*", ENV{NM_UNMANAGED}="1"
+SUBSYSTEM=="usbmisc", KERNEL=="cdc-wdm*", ENV{NM_UNMANAGED}="1"

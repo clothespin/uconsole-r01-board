@@ -1,0 +1,69 @@
+#!/bin/sh
+# One-page GNSS status: is the receiver running, and has it heard anything?
+#
+#   r01-gnss-report            # human summary
+#
+# Reads only recorded state (journal soak rows, CSV, AT engine state) so it is
+# cheap and safe to run any time - it never opens the NMEA port, which would
+# steal sentences from gpsd.
+set -u
+
+CSV=/var/log/gnss-soak.csv
+AT=/usr/lib/uconsole-r01/at.sh
+
+echo "== receiver =="
+printf 'engine      : '
+"$AT" 'AT+CGPS?' 4 2>/dev/null | tr -d '\r' | grep -v '^AT' | head -1
+printf 'mode        : '
+"$AT" 'AT+CGNSSMODE?' 4 2>/dev/null | tr -d '\r' | grep -v '^AT' | head -1
+printf 'firmware    : '
+"$AT" 'AT+CGMR' 4 2>/dev/null | tr -d '\r' | grep -v -E '^(AT|$)' | head -1
+printf 'boot        : '
+uptime -s 2>/dev/null
+
+echo
+echo "== soak log =="
+if [ -r "$CSV" ]; then
+    total=$(($(wc -l < "$CSV") - 1))
+    heard=$(awk -F, 'NR>1 && $5+0 > 0 {n++} END {print n+0}' "$CSV")
+    last=$(awk -F, 'END {print}' "$CSV")
+    echo "last row    : $last"
+    echo "rows        : $total   windows with signal: $heard"
+    awk -F, 'NR>1 && $5+0 > 0 {t=$2; s=$4; w=$5; b=$6} END {if (t) printf "last heard  : %s (%d sats seen, %d with C/N0, best %d dB-Hz)\n", t, s, w, b; else print "last heard  : never"}' "$CSV"
+    awk -F, 'NR>1 {split($2, d, "T"); k=d[1]" "substr(d[2],1,5); c[k]++} END {for (k in c) n++ ; printf "minutes logged: %d\n", n}' "$CSV"
+else
+    echo "(no $CSV yet - is uconsole-gnss-soak running?)"
+fi
+
+echo
+if [ -r /var/log/gnss.log ]; then
+    hist=$(grep -a GSV /var/log/gnss.log 2>/dev/null | tr -d '\000' |
+           awk -F, '{ for (i = 4; i <= NF; i += 4) { c = $i; sub(/\*.*/, "", c); if (c + 0 > 0) { last = $0 } } } END { print last }')
+    minutes=$(grep -a GSV /var/log/gnss.log 2>/dev/null | tr -d '\000' |
+              awk -F, '{ for (i = 4; i <= NF; i += 4) { c = $i; sub(/\*.*/, "", c); if (c + 0 > 0) { print substr($1, 1, 16) } } }' |
+              sort -u | wc -l)
+    echo
+    echo "== whole NMEA history (/var/log/gnss.log) =="
+    echo "last heard  : ${hist:-never}"
+    echo "minutes with satellites: $minutes"
+fi
+
+echo
+echo "== pipeline =="
+printf 'units       : '
+systemctl is-active gpsd uconsole-4g-gps uconsole-gnss-soak 2>&1 | tr '\n' ' '
+echo
+# The failure this line exists for: gpsd can be 'active' with no device at all
+# (a stale /dev/pts from a test, or an override for a receiver that was unplugged).
+dev=$(gpspipe -w -n 20 2>/dev/null | sed -n 's/.*"path":"\([^"]*\)".*/\1/p' | head -1)
+printf 'gpsd device : %s\n' "${dev:-NONE (gpsd is running with no device)}"
+printf 'sentences   : '
+printf '%s in 10 s\n' "$(timeout 10 gpspipe -w 2>/dev/null | grep -c '"class"')"
+
+echo
+echo "== verdict =="
+if [ "$heard" = "0" ]; then
+    echo "receiver running, nothing heard in any logged window"
+else
+    echo "receiver has heard satellites in at least one window (see last heard)"
+fi

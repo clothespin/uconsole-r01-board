@@ -1,0 +1,26 @@
+#!/bin/bash
+# Stop everything that uses the 4G module, then switch the module itself off.
+#
+# `systemctl stop uconsole-4g.target` returns as soon as the target is stopped; the
+# PartOf members finish afterwards, and uconsole-4g-power's ExecStop is the slow one
+# (AT+CPWROFF, then a 4500 ms PWRKEY press, then up to 30 s watching USB).  Stopping
+# the unit explicitly makes the wait deterministic - measured 2026-11-22 19:46: the
+# module leaves USB ~20 s after the press.
+set -u
+
+# Needs root: gpiochip0 is root-only and systemctl needs privileges (no polkit on
+# this image).  Re-exec through sudo, which wheel may use without a password.
+if [ "$(id -u)" -ne 0 ]; then
+    exec sudo -n -- "$0" "$@"
+fi
+systemctl stop uconsole-4g.target
+systemctl stop uconsole-4g-power 2>/dev/null || true
+
+for i in $(seq 1 60); do
+    lsusb | grep -qi '1e0e:' || { echo "4G module off (no 1e0e device on USB, ${i}s)"; exit 0; }
+    sleep 1
+done
+
+echo "modem STILL on USB after 60 s: $(lsusb | grep -i 1e0e)"
+echo "(power key press may have missed - try: sudo r01-4g-power-cycle)"
+exit 1

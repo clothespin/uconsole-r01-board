@@ -1,0 +1,10 @@
+[Unit]
+Description=Re-evaluate which link answers DNS
+
+[Timer]
+OnBootSec=30s
+OnUnitActiveSec=20s
+AccuracySec=5s
+
+[Install]
+WantedBy=timers.target

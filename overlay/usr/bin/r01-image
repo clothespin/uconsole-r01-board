@@ -1,0 +1,90 @@
+#!/bin/sh
+# r01-image - draw an image inline in the console, as ANSI blocks.
+#
+#   r01-image photo.jpg
+#   r01-image -s 60x30 map.png        # explicit cell size
+#   r01-image -c 16 scan.png          # 16-colour, for dumb terminals
+#   r01-image - < frame.jpg           # not supported; pass a file
+#
+#   r01-image -r caca photo.jpg    # libcaca/img2txt instead of chafa
+# Works in kmscon, fbcon, any ANSI terminal, and over ssh: the picture becomes
+# characters, so it scrolls with the rest of the session instead of needing a
+# pixel layer the VT does not have.
+set -eu
+
+cols=${COLUMNS:-}
+rows=${LINES:-}
+colors=256
+renderer=${R01_IMAGE_RENDERER:-chafa}
+dither=fstein
+truecolor=0
+
+while [ $# -gt 0 ]; do
+	case $1 in
+	-s|-s[0-9]*)
+		if [ "$1" = -s ]; then size=$2; shift 2; else size=${1#-s}; shift; fi
+		cols=${size%x*}; rows=${size#*x}
+		;;
+	-c) colors=$2; shift 2 ;;
+	-r|--renderer) renderer=$2; shift 2 ;;
+	--truecolor) colors=truecolor; truecolor=1; shift ;;
+	--dither) dither=$2; shift 2 ;;
+	-h|--help)
+		sed -n '2,16p' "$0" | sed 's/^# \{0,1\}//'
+		exit 0
+		;;
+	--) shift; break ;;
+	-*) echo "r01-image: unknown option $1" >&2; exit 2 ;;
+	*) break ;;
+	esac
+done
+
+if [ $# -lt 1 ]; then
+	sed -n '2,16p' "$0" | sed 's/^# \{0,1\}//'
+	exit 2
+fi
+
+command -v chafa >/dev/null || renderer=caca
+if [ "$renderer" = caca ] && ! command -v img2txt >/dev/null; then
+	echo "r01-image: img2txt is not installed (pacman -S libcaca)" >&2
+	exit 1
+fi
+if [ "$renderer" = chafa ] && ! command -v chafa >/dev/null; then
+	echo "r01-image: chafa is not installed (pacman -S chafa)" >&2
+	exit 1
+fi
+
+# Size: explicit, else the environment, else ask the terminal, else a guess.
+if [ -z "${cols:-}" ] || [ -z "${rows:-}" ]; then
+	if tty >/dev/null 2>&1; then
+		tty_size=$(stty size 2>/dev/null || echo "")
+		if [ -n "$tty_size" ]; then
+			rows=${rows:-${tty_size% *}}
+			cols=${cols:-${tty_size#* }}
+		fi
+	fi
+fi
+cols=${cols:-80}
+rows=${rows:-24}
+
+# One line is given back to the shell prompt so the picture does not sit under
+# the cursor after the command returns.
+[ "$rows" -gt 4 ] && rows=$((rows - 1))
+
+case $renderer in
+caca)
+	# img2txt only speaks 16 colours in ANSI mode, so `-c` is ignored here;
+	# what it offers instead is character shading, which is why it can look
+	# better than blocks on detailed images.
+	exec img2txt --width="$cols" --height="$rows" --format=ansi \
+		--dither="$dither" "$@"
+	;;
+chafa)
+	esec chafa --format=symbols --colors="$colors" --color-space=din99d \
+		--dither="$dither" --size="${cols}x${rows}" --animate=no "$@"
+	;;
+*)
+	echo "r01-image: unknown renderer $renderer (chafa|caca)" >&2
+	exit 2
+	;;
+esac

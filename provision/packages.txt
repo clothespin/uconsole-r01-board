@@ -1,0 +1,52 @@
+# Arch packages the image needs — the `[provision]` set plus the `[units]` set.
+# One package per line; scripts/check-execstart.sh compares unit Exec* binaries against this file
+# (and against the pacman database of a provisioned sysroot).
+#
+# provenance: [provision] lines are exactly `pk -S --noconfirm --needed ...` in the lab tree's
+# scripts/provision.sh, which is the only place the image's packages are installed from.
+# [units] lines are providers of a binary a shipped unit executes that provision.sh does *not*
+# install; they were installed on the device by one of the 4G/GNSS installer scripts instead.
+# They are listed here because the overlay ships the units that need them: with the overlay applied
+# and only the [provision] set installed, those units cannot start. See docs/GAPS.md (G2).
+# [helpers] lines are providers of interpreters the shipped shell/python helpers execute.
+
+# --- [provision] wireless, ssh, bluetooth, console, build -------------------------------------------------
+iwd
+bluez
+bluez-utils
+openssh
+vim
+nano
+tmux
+which
+sudo
+alsa-utils
+alsa-ucm-conf
+usbutils
+e2fsprogs
+dosfstools
+terminus-font
+fbset
+less
+procps-ng
+iproute
+iputils
+wget
+curl
+base-devel
+git
+
+# --- [units] ExecStart providers that provision.sh does not install --------------------------------------
+gpsd
+clatd
+
+# --- [helpers] interpreters the overlay's own scripts execute --------------------------------------------
+python
+
+# Not listed, deliberately:
+#   libqmi / qmi-utils  - the 4G data path calls qmicli; it is not in the provision set either. Kept out
+#                         of this list because no unit's ExecStart names it (scripts/4g-data.sh does), so
+#                         the automated check cannot see the gap; recorded in docs/GAPS.md (G3) instead.
+#   kmscon              - /etc/kmscon/kmscon.conf ships but no unit enables kmscon and the package is not
+#                         installed; the config is inert until both change (docs/GAPS.md, G4).
+#   linux-firmware-broadcom - does not contain the three D4 files; the firmware/ directory does.

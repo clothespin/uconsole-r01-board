@@ -1,0 +1,167 @@
+#!/usr/bin/env python3
+"""Acceptance gates for GNSS reception.
+
+    r01-gnss-gate          # 60 s live sample plus the soak log; exit 1 if gate 2 fails
+    r01-gnss-gate --quiet  # one PASS/FAIL line per gate
+
+The point of the gates is that no gate can be satisfied by the module's own
+opinion of itself.  Gate 1 needs a satellite sentence with a non-zero C/N0 to
+have arrived; gate 2 needs four of them; gate 3 needs a position fix.
+Anything the engine reports about its state is context, not evidence (traps
+#101, #118).
+
+Design: speak gpsd's JSON protocol (no second reader on the tty, traps #114),
+and treat /var/log/gnss-soak.csv as the long-term record.
+"""
+import json
+import socket
+import sys
+import time
+from collections import defaultdict
+
+SAMPLE_SECONDS = 60
+CSV = "/var/log/gnss-soak.csv"
+HOST, PORT = "127.0.0.1", 2947
+
+
+def gpsd_sample(seconds):
+    """Collect messages for `seconds`; return per-satellite best C/N0, max mode, counts."""
+    best = defaultdict(int)          # (gnssid, svid) -> best C/N0
+    mode = -1
+    sky = 0
+    total = 0
+    try:
+        sock = socket.create_connection((HOST, PORT), timeout=5)
+    except OSError as exc:
+        return best, mode, 0, 0, f"gpsd unreachable: {exc}"
+    sock.sendall(b'?WATCH={"enable":true,"json":true}\n')
+    deadline = time.time() + seconds
+    buf = b""
+    try:
+        while time.time() < deadline:
+            sock.settimeout(max(0.5, deadline - time.time()))
+            try:
+                chunk = sock.recv(65536)
+            except OSError:
+                break
+            if not chunk:
+                break
+            buf += chunk
+            while b"\n" in buf:
+                line, buf = buf.split(b"\n", 1)
+                try:
+                    msg = json.loads(line)
+                except ValueError:
+                    continue
+                cls = msg.get("class")
+                total += 1
+                if cls == "SKY":
+                    sky += 1
+                    for sat in msg.get("satellites", []):
+                        cno = sat.get("ss", 0) or 0
+                        if cno:
+                            best[(sat.get("gnssid", 0), sat.get("svid", 0))] = max(
+                                best[(sat.get("gnssid", 0), sat.get("svid", 0))], cno)
+                elif cls == "TPV":
+                    mode = max(mode, msg.get("mode", -1))
+    finally:
+        sock.close()
+    return best, mode, sky, total, None
+
+
+def csv_history():
+    """(minutes logged, minutes with satellites, last heard, fixes) from the soak CSV.
+
+    Columns: epoch,iso_ts,sats_with_signal,best_snr,mean_snr,sat_count,tpv_mode,frames
+    """
+    minutes = heard = fixes = 0
+    last_heard = ""
+    try:
+        with open(CSV) as fh:
+            for row in fh:
+                parts = row.rstrip("\n").split(",")
+                if len(parts) < 8 or not parts[0].isdigit():
+                    continue          # header or a partial write
+                minutes += 1
+                if int(parts[2] or 0) > 0:
+                    heard += 1
+                    last_heard = parts[1]
+                if int(parts[6] or 0) >= 2:
+                    fixes += 1
+    except OSError:
+        return 0, 0, "", 0
+    return minutes, heard, last_heard, fixes
+
+
+def watch(minutes, logpath=None):
+    """One line per 15 s sample, so a physical change shows up while it happens.
+
+    Use this while opening the case or moving the antenna: it makes the moment of
+    change visible instead of leaving you with a single after-the-fact verdict.
+    """
+    log = open(logpath, "a", buffering=1) if logpath else None
+
+    def out(line):
+        print(line, flush=True)
+        if log:
+            log.write(line + "\n")
+
+    out(f"{'time':<20}{'sats':>5}{'best':>6}{'mode':>6}  verdict")
+    end = time.time() + minutes * 60
+    best_seen = 0
+    while time.time() < end:
+        best, mode, sky, total, err = gpsd_sample(15)
+        sats = len(best)
+        strongest = max(best.values()) if best else 0
+        best_seen = max(best_seen, sats)
+        verdict = "sky" if sats >= 4 else ("one sat" if sats else ("silent" if not err else err))
+        out(f"{time.strftime('%H:%M:%S'):<20}{sats:>5}{strongest:>6}{mode:>6}  {verdict}")
+    out("")
+    out(f"best sample in window: {best_seen} satellite(s) - "
+        + ("gate 2 would pass" if best_seen >= 4 else "gate 2 would fail"))
+    if log:
+        log.close()
+    return 0 if best_seen >= 4 else 1
+
+
+def main():
+    if "--watch" in sys.argv:
+        idx = sys.argv.index("--watch")
+        minutes = int(sys.argv[idx + 1]) if len(sys.argv) > idx + 1 else 10
+        logpath = None
+        if "--log" in sys.argv:
+            logpath = sys.argv[sys.argv.index("--log") + 1]
+        return watch(minutes, logpath)
+
+    quiet = "--quiet" in sys.argv
+    best, mode, sky, total, err = gpsd_sample(SAMPLE_SECONDS)
+    sats = len(best)
+    strongest = max(best.values()) if best else 0
+
+    minutes, heard_csv, last_heard, fixes = csv_history()
+
+    gates = []
+    gates.append(("gate 0  pipeline alive",
+                  err is None and total > 0,
+                  f"gpsd {SAMPLE_SECONDS}s sample: {total} messages, {sky} SKY {err or ''}"))
+    gates.append(("gate 1  one satellite heard",
+                  sats >= 1,
+                  f"{sats} satellite(s) with C/N0 in the sample, best {strongest} dB-Hz"))
+    gates.append(("gate 2  usable sky (>=4 sats)",
+                  sats >= 4,
+                  f"{sats} satellite(s); survives only if >= 4 (docs/13 acceptance gates)"))
+    gates.append(("gate 3  position fix",
+                  mode >= 2,
+                  f"TPV mode max {mode} (2 = 2D, 3 = 3D)"))
+
+    for name, ok, detail in gates:
+        print(f"{'PASS' if ok else 'FAIL'}  {name:<26} {detail}")
+    if not quiet:
+        print()
+        print(f"soak log: {minutes} minutes logged, {heard_csv} with satellites, {fixes} with a fix"
+              + (f", last heard {last_heard}" if last_heard else ", never heard"))
+    return 0 if gates[2][1] else 1
+
+
+if __name__ == "__main__":
+    sys.exit(main())

@@ -1,0 +1,15 @@
+#!/bin/bash
+# Power the 4G module and bring up the whole stack (data + CLAT + GNSS).
+#
+# The target is deliberately NOT enabled at boot: the module is off by default and
+# costs ~300 mA when it runs.  Start it for a session, stop it with r01-4g-off.
+set -u
+
+# Needs root: gpiochip0 is root-only and systemctl needs privileges (no polkit on
+# this image).  Re-exec through sudo, which wheel may use without a password.
+if [ "$(id -u)" -ne 0 ]; then
+    exec sudo -n -- "$0" "$@"
+fi
+systemctl start uconsole-4g.target
+sleep 3
+exec r01-4g-status

@@ -1,0 +1,10 @@
+[Unit]
+Description=Refresh the r01-map road cache every 20 minutes
+
+[Timer]
+OnBootSec=3min
+OnUnitActiveSec=20min
+AccuracySec=1min
+
+[Install]
+WantedBy=timers.target

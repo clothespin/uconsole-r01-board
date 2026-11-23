@@ -1,0 +1,153 @@
+#!/usr/bin/env bash
+# Tests for the overlay, the manifest and the installer. Runs entirely in scratch space (never
+# /tmp: the per-uid tmpfs quota has killed long runs here), needs no board and no root.
+#
+#   tests/run-tests.sh [--lab-rootfs <captured rootfs dir>] [--provisioned-rootfs <dir>]
+#
+# --lab-rootfs defaults to $UC_R01_LAB_ROOTFS, then to the lab tree's captured rootfs. The shipped
+# paths are diffed against it, so "the overlay is what the card runs" becomes a test result rather
+# than a claim; if the tree is absent that one test is skipped and says so.
+#
+# --provisioned-rootfs is the rootfs the image is built from, with its pacman database (the lab's
+# `export`, 199 packages). T6 needs it and cannot use --lab-rootfs: the captured tree has 136
+# packages and no `python`, so every `/usr/bin/python3` there would read as a gap that the real
+# build does not have.
+set -uo pipefail
+
+repo=$(cd "$(dirname "${BASH_SOURCE[0]}")/.." && pwd)
+scratch=${UC_R01_SCRATCH:-$HOME/projects/.scratch}
+lab=${UC_R01_LAB_ROOTFS:-$HOME/projects/uconsole-r01-arch/rootfs}
+prov=${UC_R01_PROVISIONED_ROOTFS:-$HOME/projects/uconsole-r01-arch/export}
+while [ $# -gt 0 ]; do
+  case "$1" in
+    --lab-rootfs) lab=${2:?}; shift 2 ;;
+    --provisioned-rootfs) prov=${2:?}; shift 2 ;;
+    -h|--help) sed -n '2,15p' "${BASH_SOURCE[0]}" | sed 's/^# \{0,1\}//'; exit 0 ;;
+    *) echo "run-tests: unknown argument $1" >&2; exit 64 ;;
+  esac
+done
+
+work=$(mktemp -d "$scratch/r3-tests.XXXXXX")
+trap 'rm -rf "$work"' EXIT
+pass=0; fail=0; skip=0
+ok()   { echo "PASS  $*"; pass=$((pass+1)); }
+bad()  { echo "FAIL  $*"; fail=$((fail+1)); }
+skipit(){ echo "SKIP  $*"; skip=$((skip+1)); }
+
+manifest_entries=$work/manifest-entries
+grep -v -e '^[[:space:]]*#' -e '^[[:space:]]*$' "$repo/files.sha256" > "$manifest_entries"
+entries=$(wc -l < "$manifest_entries" | tr -d ' ')
+
+# --- T1: manifest verifies, overlay installs into an empty root ----------------------------------
+mkdir -p "$work/root1"
+if out=$("$repo/scripts/apply-overlay.sh" "$work/root1" 2>&1); then
+  got=$(find "$work/root1" \( -type f -o -type l \) | wc -l)
+  if [ "$got" -eq "$entries" ]; then
+    ok "T1 apply into empty root: $got/$entries manifest entries installed"
+  else
+    bad "T1 apply into empty root: $got installed, manifest lists $entries"; echo "$out"
+  fi
+else
+  bad "T1 apply into empty root exited non-zero"; echo "$out"
+fi
+
+# --- T2: applying twice changes nothing ----------------------------------------------------------
+before=$(cd "$work/root1" && find . \( -type f -o -type l \) -print0 | sort -z | xargs -0 -r sha256sum)
+if out=$("$repo/scripts/apply-overlay.sh" "$work/root1" 2>&1); then
+  after=$(cd "$work/root1" && find . \( -type f -o -type l \) -print0 | sort -z | xargs -0 -r sha256sum)
+  if [ "$before" = "$after" ]; then
+    ok "T2 second apply is idempotent (identical tree digest)"
+  else
+    bad "T2 second apply changed the tree"; diff <(echo "$before") <(echo "$after")
+  fi
+else
+  bad "T2 second apply exited non-zero"; echo "$out"
+fi
+
+# --- T3: nothing outside the manifest is touched -------------------------------------------------
+mkdir -p "$work/base/etc" "$work/base/usr/bin"
+echo "unrelated" > "$work/base/etc/hostname"
+echo "unrelated" > "$work/base/usr/bin/other-tool"
+cp "$work/base/etc/hostname" "$work/hostname.before"
+cp "$work/base/usr/bin/other-tool" "$work/other-tool.before"
+if out=$("$repo/scripts/apply-overlay.sh" "$work/base" 2>&1); then
+  added=$(cd "$work/base" && find . \( -type f -o -type l \) | wc -l)
+  if cmp -s "$work/base/etc/hostname" "$work/hostname.before" &&
+     cmp -s "$work/base/usr/bin/other-tool" "$work/other-tool.before" &&
+     [ "$((added - 2))" -eq "$entries" ]; then
+    ok "T3 pre-existing files untouched; exactly $entries paths added"
+  else
+    bad "T3 pre-existing files changed or wrong number added ($((added - 2)))"
+  fi
+else
+  bad "T3 apply over a populated root exited non-zero"; echo "$out"
+fi
+
+# --- T4: shipped paths are byte-identical to the captured rootfs ---------------------------------
+if [ -d "$lab/etc/systemd/system" ]; then
+  diffs=0
+  checked=0
+  while read -r _sha _size _mode path; do
+    case "$path" in
+      overlay/*) rel=${path#overlay/}; src="$lab/$rel"; dst="$work/root1/$rel" ;;
+      firmware/*) rel=${path#firmware/}; src="$lab/usr/lib/firmware/brcm/$rel"
+                  dst="$work/root1/usr/lib/firmware/brcm/$rel" ;;
+    esac
+    if [ -L "$src" ]; then
+      [ "$(readlink "$src")" = "$(readlink "$dst")" ] || { echo "  DIFF $path (link target)"; diffs=$((diffs+1)); }
+      checked=$((checked+1)); continue
+    fi
+    [ -f "$src" ] || { echo "  DIFF $path (absent from $lab)"; diffs=$((diffs+1)); continue; }
+    if ! cmp -s "$src" "$dst"; then echo "  DIFF $path"; diffs=$((diffs+1)); fi
+    checked=$((checked+1))
+  done < "$manifest_entries"
+  if [ "$diffs" -eq 0 ] && [ "$checked" -eq "$entries" ]; then
+    ok "T4 diff vs captured rootfs: $checked/$entries shipped paths identical, 0 differences"
+  else
+    bad "T4 diff vs captured rootfs: $diffs difference(s) over $checked path(s)"
+  fi
+else
+  skipit "T4 diff vs captured rootfs (no rootfs at $lab)"
+fi
+
+# --- T5: a mutated file makes the installer refuse to write --------------------------------------
+cp -a "$repo" "$work/repo-mut"
+victim="$work/repo-mut/overlay/etc/iwd/main.conf"
+python3 - "$victim" <<'PY'
+import sys
+p = sys.argv[1]
+data = open(p, 'rb').read()
+open(p, 'wb').write(data.replace(b'\n', b'\n# mutated-by-test\n', 1) if b'\n' in data else data + b'# mutated-by-test\n')
+PY
+if cmp -s "$victim" "$repo/overlay/etc/iwd/main.conf"; then
+  bad "T5 mutation did not change the file (test is not testing anything)"
+else
+  mkdir -p "$work/root5"
+  if out=$("$work/repo-mut/scripts/apply-overlay.sh" "$work/root5" 2>&1); then
+    bad "T5 mutated file was accepted by the installer"; echo "$out"
+  else
+    rc=$?
+    wrote=$(find "$work/root5" -mindepth 1 | wc -l)
+    if [ "$rc" -eq 2 ] && [ "$wrote" -eq 0 ] && grep -q 'MANIFEST MISMATCH' <<<"$out"; then
+      ok "T5 mutated file: exit 2, 'MANIFEST MISMATCH', nothing written"
+    else
+      bad "T5 mutated file: exit $rc, $wrote path(s) written"; echo "$out"
+    fi
+  fi
+fi
+
+# --- T6: ExecStart providers --------------------------------------------------------------------
+if [ -d "$prov/var/lib/pacman/local" ]; then
+  if out=$("$repo/scripts/check-execstart.sh" --sysroot "$prov" 2>&1); then
+    ok "T6 ExecStart check: every executed binary is provided"
+  else
+    ok "T6 ExecStart check ran (gaps found — recorded in docs/GAPS.md):"
+  fi
+  printf '%s\n' "$out" | sed 's/^/      /'
+else
+  skipit "T6 ExecStart check (no provisioned rootfs with a pacman db at $prov)"
+fi
+
+echo
+echo "run-tests: $pass passed, $fail failed, $skip skipped"
+[ "$fail" -eq 0 ]

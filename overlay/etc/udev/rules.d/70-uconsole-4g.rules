@@ -1,0 +1,43 @@
+# SIM7600G-H on the uConsole 4G board (VID 1e0e).
+#
+# The ttyUSB index is assigned in bind order and it *has* moved under us: the
+# same GNSS NMEA stream appeared as ttyUSB1, ttyUSB3 and ttyUSB4 across
+# re-enumerations while /run/uconsole-4g/nmea-device still named the old node,
+# so any measurement that hardcodes an index is worthless.
+#
+# bInterfaceNumber identifies the *function*, so these rules name the ports by
+# what they are.  Note the ENV{} form: idVendor lives on the USB device node and
+# bInterfaceNumber on the interface node, and multiple ATTRS{} in one rule must
+# all match the *same* parent - which they never do here.  udev has already
+# copied both into ID_VENDOR_ID and ID_USB_INTERFACE_NUM by the time these run.
+#
+# SIMCom's layout on this firmware, confirmed by probing each node:
+#   00 DIAG  01 NMEA(aux, silent)  02 AT  03 NMEA(live)  04 NMEA(main, silent)
+# The interface numbers do NOT match the naming in SIMCom's own documentation: on
+# this unit the NMEA stream is carried on interface 03, and interfaces 01 and 04
+# produce no sentences at all (measured 2026-11-22 07:31, 20 s each).  gpsd is
+# therefore pointed at the stream by content (gpsd-device.sh -> portfind.py), not
+# by the interface number.
+ACTION=="add|change", SUBSYSTEM=="tty", ENV{ID_VENDOR_ID}=="1e0e", ENV{ID_USB_INTERFACE_NUM}=="00", SYMLINK+="ttyUSB-diag"
+ACTION=="add|change", SUBSYSTEM=="tty", ENV{ID_VENDOR_ID}=="1e0e", ENV{ID_USB_INTERFACE_NUM}=="01", SYMLINK+="ttyUSB-nmea2"
+ACTION=="add|change", SUBSYSTEM=="tty", ENV{ID_VENDOR_ID}=="1e0e", ENV{ID_USB_INTERFACE_NUM}=="02", SYMLINK+="ttyUSB-at"
+ACTION=="add|change", SUBSYSTEM=="tty", ENV{ID_VENDOR_ID}=="1e0e", ENV{ID_USB_INTERFACE_NUM}=="03", SYMLINK+="ttyUSB-modem"
+ACTION=="add|change", SUBSYSTEM=="tty", ENV{ID_VENDOR_ID}=="1e0e", ENV{ID_USB_INTERFACE_NUM}=="04", SYMLINK+="ttyUSB-nmea", GROUP="uucp", MODE="0660", TAG+="systemd", ENV{SYSTEMD_WANTS}+="uconsole-gnss-accept.service"
+
+# Any USB GNSS receiver (u-blox et al enumerate as ttyACM) is graded as soon as it
+# appears: plug it in and /var/log/gnss-accept.log says whether it works.
+ACTION=="add", SUBSYSTEM=="tty", KERNEL=="ttyACM[0-9]*", TAG+="systemd", ENV{SYSTEMD_WANTS}+="uconsole-gnss-accept.service"
+
+# The QMI function's character device moves between cdc-wdm0 and cdc-wdm1 when a
+# stale node is still around; name it by driver instead.  (wwan0 cannot be named
+# by MAC - qmi_wwan raw-ip netdevs have none - so it keeps the driver's default.)
+ACTION=="add|change", SUBSYSTEM=="usbmisc", DRIVERS=="qmi_wwan", SYMLINK+="uconsole-qmi"
+
+# USB GNSS receivers.  The rule above only catches ttyACM; most cheap receivers
+# hang off a USB-serial bridge and appear as ttyUSB, so a receiver plugged in that
+# way would never be graded.  These are the two chip IDs that cover nearly all of
+# them (u-blox native, and the CP210x bridge used by most u-blox/SiRF pucks); add
+# your own with `lsusb` if it differs.  No gpsd override is set automatically -
+# point /etc/uconsole-r01/gps-device at /dev/ttyUSB-gps once you know it works.
+ACTION=="add", SUBSYSTEM=="tty", ATTRS{idVendor}=="1546", SYMLINK+="ttyUSB-gps", TAG+="systemd", ENV{SYSTEMD_WANTS}+="uconsole-gnss-accept.service"
+ACTION=="add", SUBSYSTEM=="tty", ATTRS{idVendor}=="10c4", ATTRS{idProduct}=="ea60", SYMLINK+="ttyUSB-gps", TAG+="systemd", ENV{SYSTEMD_WANTS}+="uconsole-gnss-accept.service"

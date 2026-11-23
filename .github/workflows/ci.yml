@@ -1,9 +1,10 @@
 name: ci
 
-# docs/design-repos.md §5.2 (jobs), §5.7 (permissions). R0 created this file (§7): only `lint` has a
-# body. The other jobs are present but disabled with `if: ${{ false }}` — a job with no body must not
-# report green, because a green run means the job's stated assertion and nothing more (§5.1 rule 2,
-# §5.6).
+# docs/design-repos.md §5.2 (jobs), §5.7 (permissions). R3 gave `lint`, `firmware` and `secrets`
+# bodies. `provision`, `selftest-qemu` and `lint-release` are still present but disabled with
+# `if: ${{ false }}` — a job with no body must not report green, because a green run means the job's
+# stated assertion and nothing more (§5.1 rule 2, §5.6). They need `provision/provision.sh` and
+# `selftest/`, which do not exist yet (docs/GAPS.md G5).
 
 on:
   pull_request:
@@ -32,56 +33,114 @@ jobs:
             exit 1
           fi
           echo "ok: no forbidden path"
-      # TODO(R3): §5.2's `lint` also runs `shellcheck` over every tracked shell file and
-      # `systemd-analyze verify` over every .service/.target/.timer, in a container with systemd and
-      # no boot. Neither is faked here: there is no script or unit in the tree yet, and a
-      # half-implemented `systemd-analyze` outside a container would be a wrong gate rather than a
-      # weak one.
+      - name: Manifest is current
+        run: |
+          set -eu
+          scripts/mkmanifest.sh --check
+      - name: shellcheck (this repo's own scripts)
+        run: |
+          set -eu
+          # overlay/ is excluded on purpose: its files are byte-identical to the ones the card runs
+          # (tests/run-tests.sh T4), so reformatting them for a linter would break that equality.
+          # scripts/, tests/ and ci/ are ours and must be clean.
+          shellcheck -S warning scripts/*.sh tests/*.sh
 
   firmware:
-    # TODO(R3): exactly two binaries in firmware/; their sha256 equal to the values in
-    # firmware/SHA256SUMS and to §2.7's table; `git ls-files` shows no other binary. Fails today by
-    # definition — R3 copies the two blobs.
-    if: ${{ false }}
     needs: lint
     runs-on: ubuntu-latest
     steps:
-      - run: echo 'not implemented (R3)'
+      - uses: actions/checkout@v4
+      - name: Exactly three blobs, nothing else (§2.7)
+        run: |
+          set -eu
+          want='brcmfmac43456-sdio.bin
+          brcmfmac43456-sdio.clockwork,r-01-uconsole.txt
+          BCM4345C5.hcd'
+          have=$(find firmware -mindepth 1 -maxdepth 1 \( -type f -o -type l \) \
+                   ! -name PROVENANCE.md ! -name SHA256SUMS -printf '%f\n' | sort)
+          if [ "$have" != "$(printf '%s\n' "$want" | sort)" ]; then
+            echo "::error::firmware/ holds something other than the three D4 files:"; echo "$have"; exit 1
+          fi
+          for f in $want; do
+            if ! file -b "firmware/$f" | grep -qiE 'data|text'; then
+              echo "::error::firmware/$f is not the expected content type"; exit 1
+            fi
+          done
+          echo "ok: three files"
+      - name: Blobs match firmware/SHA256SUMS and files.sha256 (§2.7, §5.2)
+        run: |
+          set -eu
+          cd firmware && sha256sum -c SHA256SUMS && cd ..
+          for f in firmware/brcmfmac43456-sdio.bin \
+                   'firmware/brcmfmac43456-sdio.clockwork,r-01-uconsole.txt' \
+                   firmware/BCM4345C5.hcd; do
+            got=$(sha256sum "$f" | cut -d' ' -f1)
+            want=$(awk -v p="$f" '$4 == p {print $1}' files.sha256)
+            [ -n "$want" ] || { echo "::error::$f is not in files.sha256"; exit 1; }
+            [ "$got" = "$want" ] || { echo "::error::$f sha256 $got != manifest $want"; exit 1; }
+          done
+          echo "ok: three blobs match both records"
 
   secrets:
-    # TODO(R3): gitleaks over the tracked tree, plus a check that overlay/ contains no `shadow`,
-    # `machine-id`, `ssh_host_*`, PSK, or any LAN identifier (§2.3).
-    if: ${{ false }}
     needs: lint
     runs-on: ubuntu-latest
     steps:
-      - run: echo 'not implemented (R3)'
+      - uses: actions/checkout@v4
+      - name: No first-boot secret, no LAN identifier, no rescue path in overlay/ (§2.3)
+        run: |
+          set -eu
+          fail=0
+
+          # First-boot state: these paths must not travel in an overlay at all.
+          hits=$(git ls-files overlay | grep -E '(^|/)(machine-id|shadow|shadow-|gshadow|ssh_host_[a-z0-9_]+)$' || true)
+          [ -z "$hits" ] || { echo "::error::first-boot state in overlay:"; echo "$hits"; fail=1; }
+
+          # A password hash or an ssh host key pasted into a shipped file.
+          hits=$(grep -rIlE '^\s*[a-z0-9_-]+:\$[0-9][aby]?\$[./A-Za-z0-9]{8,}|BEGIN (OPENSSH|RSA|EC|PRIVATE) PRIVATE KEY' overlay || true)
+          [ -z "$hits" ] || { echo "::error::credential-shaped content in overlay:"; echo "$hits"; fail=1; }
+
+          # Wi-Fi credentials: a PSK assignment with a value, or a pre-shared key in an iwd profile.
+          hits=$(grep -rInE '(^|[[:space:]])(PreSharedKey|psk|passphrase)[[:space:]]*=[[:space:]]*[^[:space:]]' overlay \
+                 | grep -vE '=\s*(""|)$' || true)
+          [ -z "$hits" ] || { echo "::error::Wi-Fi credential in overlay:"; echo "$hits"; fail=1; }
+
+          # LAN identifiers (§2.3): the host's address, a board address, or any bare MAC.
+          hits=$(grep -rInE '192\.168\.1\.[0-9]+|([0-9a-f]{2}:){5}[0-9a-f]{2}' overlay || true)
+          [ -z "$hits" ] || { echo "::error::LAN identifier in overlay:"; echo "$hits"; fail=1; }
+
+          # An unauthenticated rescue path (lab trap #98, PLAN §5.4).
+          hits=$(grep -rIlE 'telnetd|busybox telnet|nc -l|socat TCP-LISTEN' overlay || true)
+          [ -z "$hits" ] || { echo "::error::rescue path in overlay:"; echo "$hits"; fail=1; }
+
+          [ "$fail" -eq 0 ] || exit 1
+          echo "ok: no secret, no LAN identifier, no rescue path"
 
   provision:
-    # TODO(R3): provision.sh in a container: start from the pinned base rootfs tarball (sha256), sync
-    # from the pinned mirror list, install packages.txt, resolve and compare against packages.lock,
-    # apply overlay/, install firmware/, produce rootfs-arch-<tag>.tar.zst. Fails when a resolved
-    # package version differs from the lock, or the tarball cannot be produced (§5.2). The pin is a
-    # *pair* — rolling riscv64 mirrors cannot be pinned (see §5.2's paragraph and §6 open question 2).
+    # TODO: provision.sh in a container: start from the pinned base rootfs tarball (sha256), sync
+    # from the pinned mirror list, install provision/packages.txt, resolve and compare against
+    # provision/packages.lock, apply overlay/, install firmware/, produce
+    # rootfs-arch-<tag>.tar.zst. Fails when a resolved package version differs from the lock, or the
+    # tarball cannot be produced (§5.2). The pin is a *pair* — rolling riscv64 mirrors cannot be
+    # pinned (§5.2, §6 open question 2). Blocked on: provision.sh does not exist yet.
     if: ${{ false }}
     needs: [lint, firmware]
     runs-on: ubuntu-latest
     steps:
-      - run: echo 'not implemented (R3)'
+      - run: echo 'not implemented (provision.sh does not exist)'
 
   selftest-qemu:
-    # TODO(R3): boot that tarball under QEMU -M virt with a pinned kernel and run
-    # `uconsole-selftest --software`; fail on non-zero exit.
+    # TODO: boot that tarball under QEMU -M virt with a pinned kernel and run
+    # `uconsole-selftest --software`; fail on non-zero exit. Blocked on: selftest/ does not exist.
     if: ${{ false }}
     needs: provision
     runs-on: ubuntu-latest
     steps:
-      - run: echo 'not implemented (R3)'
+      - run: echo 'not implemented (selftest/ does not exist)'
 
   lint-release:
-    # TODO(R3): on a 2026.11.15-r01.1-style tag also attach .sha256 and packages.lock (§5.2).
+    # TODO: on a 2026.11.15-r01.1-style tag also attach .sha256 and packages.lock (§5.2).
     if: ${{ false }}
     needs: [provision, selftest-qemu]
     runs-on: ubuntu-latest
     steps:
-      - run: echo 'not implemented (R3)'
+      - run: echo 'not implemented (no artifact until provision runs)'

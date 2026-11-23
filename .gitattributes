@@ -1,3 +1,5 @@
-# §4.3: the two shipped blobs are binary and must never appear as a text diff.
+# §4.3: the three shipped blobs are binary (even the clockwork one: it is vendor NVRAM, not a
+# source file) and must never appear as a text diff.
 firmware/brcmfmac43456-sdio.bin binary -diff
-firmware/BCM4345C5.hcd           binary -diff
+firmware/brcmfmac43456-sdio.clockwork,r-01-uconsole.txt binary -diff
+firmware/BCM4345C5.hcd binary -diff

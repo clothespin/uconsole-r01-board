@@ -1,0 +1,35 @@
+#!/bin/sh
+# r01-cam - show one frame from the uConsole webcam inline in the console.
+#
+#   r01-cam                 # one frame, console-sized
+#   r01-cam -d /dev/video2  # another camera node
+#   r01-cam -s 60x24        # explicit cell size
+#
+# The frame is grabbed to a temp file, rendered by r01-image, then removed, so
+# nothing accumulates on the card.
+set -eu
+
+dev=/dev/video0
+size_args=""
+
+while [ $# -gt 0 ]; do
+	case $1 in
+	-d) dev=$2; shift 2 ;;
+	-s) size_args="-s $2"; shift 2 ;;
+	-h|--help) sed -n '2,10p' "$0" | sed 's/^# \{0,1\}//'; exit 0 ;;
+	*) echo "r01-cam: unknown option $1" >&2; exit 2 ;;
+	esac
+done
+
+[ -e "$dev" ] || { echo "r01-cam: $dev does not exist" >&2; exit 1; }
+command -v ffmpeg >/dev/null || { echo "r01-cam: ffmpeg is not installed" >&2; exit 1; }
+
+tmp=$(mktemp /tmp/r01-cam.XXXXXX.jpg)
+trap 'rm -f "$tmp"' EXIT INT TERM
+
+ffmpeg -loglevel error -f v4l2 -i "$dev" -frames:v 1 -y "$tmp" || {
+	echo "r01-cam: could not read a frame from $dev" >&2
+	exit 1
+}
+
+r01-image $size_args "$tmp"

@@ -1,0 +1,147 @@
+#!/usr/bin/env python3
+"""r01-gnss-status - one-screen answer to "is the receiver hearing anything?"
+
+Prints the receiver's own view (satellites and SNR per constellation, from the
+sentence stream, and from the last logged fix) instead of inferring health from
+the engine flags, which stay `+CGPS: 1,1` even when nothing is being received.
+
+    r01-gnss-status            # 6 s sample of the live NMEA port
+    r01-gnss-status -s 20      # longer sample
+    r01-gnss-status --json
+"""
+import argparse
+import json
+import os
+import re
+import select
+import subprocess
+import sys
+import time
+
+LOG = "/var/log/gnss.log"
+STATE = "/run/uconsole-4g/nmea-device"
+
+
+def nmea_dev():
+    try:
+        dev = open(STATE).read().strip()
+        if dev:
+            return dev
+    except OSError:
+        pass
+    # udev names the GNSS port by interface function; the index fallback is only
+    # for a re-enumerated module whose links have not been created yet.
+    for cand in ("/dev/ttyUSB-nmea", "/dev/ttyUSB-nmea2"):
+        if os.path.exists(cand):
+            return cand
+    for i in range(1, 5):
+        p = f"/dev/ttyUSB{i}"
+        if os.path.exists(p):
+            return p
+    return None
+
+
+def sample(dev, seconds):
+    fd = os.open(dev, os.O_RDONLY | os.O_NOCTTY | os.O_NONBLOCK)
+    buf, end = b"", time.time() + seconds
+    sats, sentences, fix = {}, 0, None
+    while time.time() < end:
+        r, _, _ = select.select([fd], [], [], 0.5)
+        if not r:
+            continue
+        try:
+            buf += os.read(fd, 8192)
+        except OSError:
+            break
+        while b"\n" in buf:
+            raw, buf = buf.split(b"\n", 1)
+            line = raw.decode("ascii", "replace").replace("\r", "").replace("\x00", "")
+            if not line.startswith("$"):
+                continue
+            sentences += 1
+            body = line.split("*")[0]
+            parts = body.split(",")
+            kind = parts[0][3:]
+            if kind == "GSV":
+                const = {"GP": "GPS", "GL": "GLONASS", "GA": "Galileo", "GB": "BeiDou"}.get(
+                    parts[0][1:3], parts[0][1:3])
+                for i in range(4, len(parts) - 3, 4):
+                    if parts[i].isdigit():
+                        snr = int(parts[i + 3]) if parts[i + 3].isdigit() else 0
+                        sats[f"{const}/{parts[i]}"] = snr
+            elif kind == "GGA" and len(parts) > 7:
+                fix = {"quality": parts[6] or "0", "sats_used": parts[7] or "0"}
+    os.close(fd)
+    return sentences, sats, fix
+
+
+def last_logged_fix(limit=40_000_000):
+    """Newest GGA with a real fix, scanning backwards from the end of the log.
+
+    The log runs at ~1 Hz per sentence class, so several hours separate a fix
+    from the end of the file; a fixed-size tail window misses it.
+    """
+    try:
+        fh = open(LOG, "rb")
+    except OSError:
+        return None
+    with fh:
+        fh.seek(0, os.SEEK_END)
+        pos = fh.tell()
+        consumed = 0
+        carry = b""
+        while pos > 0 and consumed < limit:
+            step = min(262_144, pos)
+            pos -= step
+            consumed += step
+            fh.seek(pos)
+            chunk = fh.read(step) + carry
+            lines = chunk.split(b"\n")
+            carry = lines.pop(0)
+            for raw in reversed(lines):
+                line = raw.decode("ascii", "replace")
+                if "GPGGA" not in line:
+                    continue
+                # GGA after the prefix: time,lat,N/S,lon,E/W,quality,sats,hdop,...
+                fields = line.split("$GPGGA,")[-1].split("*")[0].split(",")
+                if len(fields) > 6 and fields[5] in ("1", "2", "3", "4", "5", "6"):
+                    stamp = line.split()[0] if line[:2] == "20" else ""
+                    return {"time": stamp, "quality": fields[5], "sats": fields[6],
+                            "lat": fields[1] or None, "lon": fields[3] or None}
+    return None
+
+
+def main():
+    ap = argparse.ArgumentParser()
+    ap.add_argument("-s", "--seconds", type=int, default=6)
+    ap.add_argument("--json", action="store_true")
+    a = ap.parse_args()
+
+    dev = nmea_dev()
+    if dev is None:
+        print("no NMEA port found (run: systemctl status uconsole-4g-gps)", file=sys.stderr)
+        return 1
+    sentences, sats, fix = sample(dev, a.seconds)
+    last = last_logged_fix()
+    out = {"port": dev, "sentences": sentences, "satellites": sats,
+           "gga": fix, "last_logged_fix": last}
+    if a.json:
+        print(json.dumps(out, indent=2))
+        return 0
+
+    print(f"NMEA port      {dev}: {sentences} sentences in {a.seconds} s")
+    if sats:
+        print(f"satellites     {len(sats)} heard, strongest "
+              f"{max(sats.values())} dB-Hz: " +
+              ", ".join(f"{k}={v}" for k, v in sorted(sats.items(), key=lambda kv: -kv[1])))
+    else:
+        print("satellites     none heard (no GSV) - receiver is not seeing sky")
+    print(f"fix (GGA)      {fix if fix and fix['quality'] != '0' else 'none'}")
+    print(f"last logged    {last if last else 'never'}")
+    print("\nEngine flags staying `+CGPS: 1,1` means nothing about reception;")
+    print("no GSV means no satellites are being heard at all.")
+    return 0
+
+
+if __name__ == "__main__":
+    sys.exit(main())

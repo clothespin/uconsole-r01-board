@@ -1,0 +1,17 @@
+[Unit]
+# Stopped together with the modem by `systemctl stop uconsole-4g.target`.
+PartOf=uconsole-4g.target
+Description=Hourly GNSS acceptance record (sky visibility history)
+Documentation=file:/root/docs/13-gps-gnss.md
+
+[Timer]
+# One gate run an hour, so /var/log/gnss-accept.log becomes a dated record of when
+# satellites are visible at all - which is the only way to tell "the antenna is
+# marginal" from "there was nothing to hear this hour".
+OnCalendar=hourly
+AccuracySec=2min
+Persistent=true
+RandomizedDelaySec=3min
+
+[Install]
+WantedBy=timers.target

@@ -1,0 +1,12 @@
+[Unit]
+# Stopped together with the modem by `systemctl stop uconsole-4g.target`.
+PartOf=uconsole-4g.target
+Description=Periodically check the cellular link
+
+[Timer]
+OnBootSec=3min
+OnUnitActiveSec=60s
+AccuracySec=5s
+
+[Install]
+WantedBy=timers.target

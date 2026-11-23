@@ -1,0 +1,28 @@
+[Unit]
+# Stopped together with the modem by `systemctl stop uconsole-4g.target`.
+PartOf=uconsole-4g.target
+Description=Power on the uConsole 4G extension (SIM7600 PWRKEY + RESET pulse)
+Documentation=file:///etc/uconsole-r01/4g.md
+After=systemd-udev-settle.service
+ConditionPathExists=/dev/gpiochip0
+# Nothing else in the boot path depends on this; a failure must not stop the login.
+Before=getty@tty1.service kmsconvt@tty1.service
+
+[Service]
+Type=oneshot
+ExecStart=/usr/lib/uconsole-r01/4g-power.sh
+# Without this, `systemctl restart` only kills the gpioset daemon: ExecStart sees
+# the module still on USB and exits early ("modem already powered"), so the radio
+# is never cycled - which is exactly the trap that hides a wedged GNSS engine.
+ExecStop=-/usr/lib/uconsole-r01/4g-power.sh off
+TimeoutStartSec=90
+# ExecStop sends AT+CPWROFF (8 s), then presses PWRKEY for 4.5 s and watches USB for
+# up to ~45 s, so 40 s was cutting it off mid-shutdown (failed with 'timeout' even
+# though the module did power down).
+TimeoutStopSec=40
+RemainAfterExit=yes
+# gpioset -z leaves a daemon holding PWRKEY asserted; it must outlive this unit.
+KillMode=mixed
+
+[Install]
+WantedBy=multi-user.target

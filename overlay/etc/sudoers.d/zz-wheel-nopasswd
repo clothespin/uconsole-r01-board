@@ -1,0 +1,14 @@
+# Members of wheel may do anything without a password on this handheld.
+#
+# Why this file is called zz-*: /etc/sudoers.d is read in lexical order and the
+# LAST matching rule wins for tags.  The distro ships /etc/sudoers.d/wheel with
+# "%wheel ALL=(ALL:ALL) ALL" (password required), so a drop-in that sorts before
+# it is silently overridden - which is exactly what happened with the first
+# attempt at this file (2026-11-22 19:58: sudo -l showed NOPASSWD and still
+# demanded a password).
+#
+# Why at all: the image has no polkit daemon, so an unprivileged `systemctl start
+# uconsole-4g.target` fails with "Access denied" and there is no agent to
+# authenticate against.  Wheel is the administrative group here and the operator
+# asked for it to have full control.
+%wheel ALL=(ALL:ALL) NOPASSWD: ALL

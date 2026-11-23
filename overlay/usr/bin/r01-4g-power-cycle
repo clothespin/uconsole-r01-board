@@ -1,0 +1,101 @@
+#!/bin/bash
+# A real SIM7600 power cycle, driven by the module's PWRKEY line.
+#
+# Why this exists: `AT+CPOF` returns ERROR on this firmware (SIM7600G_V2.0.2), and
+# the RESET line (PB9) and `AT+CFUN=1,1` both restart USB without clearing the
+# module's GNSS state.  A long press of PWRKEY does power the module down - proven
+# 2026-11-22 05:28: a 4.5 s assert took the module off USB after 24 s - and that
+# is the same thing the case's power button does.
+#
+# PE13 (gpiochip0 line 141) drives Q1 (DTC143Z) which pulls PWRKEY low, so the
+# line is *asserted* high:
+#   4.5 s assert while running -> module powers off (SIM7600 HW guide 3.2.2)
+#   2.2 s assert              -> module powers on  (3.2.1)
+#
+# gpioset wants milliseconds ("4500ms"), not "4.5s" - it rejects the latter.
+#
+# Usage: r01-4g-power-cycle [--keep-consumers]
+set -u
+
+LINE=141
+CHIP=/dev/gpiochip0
+CONSUMERS="uconsole-4g-data clatd gpsd uconsole-gnss-watch uconsole-4g-gps"
+
+log() { echo "4g-cycle: $*"; }
+
+[ -c /dev/gpiochip0 ] || { log "no gpiochip0 - wrong kernel"; exit 1; }
+
+# Whatever happens below, leave the stack running: a failed power-down must not
+# take the data link down with it (the module is still on USB in that case).
+restore_stack() {
+    systemctl start uconsole-4g-power 2>/dev/null
+    sleep 2
+    systemctl start uconsole-4g-data 2>/dev/null
+}
+trap restore_stack EXIT INT TERM
+
+# 1. everything that talks to the module has to go, and the power unit must stop
+#    holding the line (otherwise gpioset fails with EBUSY).
+log "stopping consumers and the PE13 holder"
+systemctl stop uconsole-4g-power 2>/dev/null
+# shellcheck disable=SC2086
+systemctl stop $CONSUMERS 2>/dev/null
+sleep 2
+
+# 1b. uconsole-4g-power starts gpioset with -z (daemonised), and a previous run of
+#     this script can leave that daemon behind holding line 141 - then every press
+#     fails with "Device or resource busy" while the unit itself looks stopped.
+#     Free the line explicitly and prove it before pressing.
+# Match the executable, not the command line: a `ps | grep gpioset` also matches
+# this script's own subshell and every shell that mentions the string, and killing
+# those aborted cycles midway (2026-11-22 18:45).
+for pid in $(ls /proc | grep -E '^[0-9]+$'); do
+    case "$(readlink -f "/proc/$pid/exe" 2>/dev/null)" in
+        */gpioset)
+            if tr '\0' ' ' < "/proc/$pid/cmdline" 2>/dev/null | grep -q "$LINE"; then
+                log "killing leftover gpioset $pid"
+                kill "$pid" 2>/dev/null
+                sleep 1
+            fi
+            ;;
+    esac
+done
+if gpioinfo /dev/gpiochip0 2>/dev/null | grep -E "line +$LINE:" | grep -qv 'unused'; then
+    log "line $LINE is still claimed: $(gpioinfo /dev/gpiochip0 | grep -E "line +$LINE:")"
+    exit 1
+fi
+
+# 2. long press: power off
+log "PWRKEY asserted for 4500 ms (power off)"
+gpioset -c /dev/gpiochip0 -C 4g-cycle -t 4500ms,0 "$LINE=1" || { log "press failed"; exit 1; }
+off=0
+for i in $(seq 1 40); do
+    if ! lsusb -d 1e0e: >/dev/null 2>&1; then off=$i; break; fi
+    sleep 1
+done
+if [ "$off" = 0 ]; then
+    log "module still on USB 40 s after the long press - power down failed"
+    exit 1
+fi
+log "module powered down (off USB ${off}s after release)"
+sleep 2
+
+# 3. short press: power on
+log "PWRKEY asserted for 3000 ms (power on)"
+gpioset -c /dev/gpiochip0 -C 4g-cycle -t 3000ms,0 "$LINE=1" || { log "press failed"; exit 1; }
+
+for i in $(seq 1 45); do
+    if lsusb | grep -qi '1e0e:9001'; then
+        log "module enumerated after ${i}s: $(lsusb | grep -i 1e0e)"
+        break
+    fi
+    sleep 1
+done
+lsusb | grep -qi '1e0e:9001' || { log "module did not enumerate within 45 s"; exit 1; }
+
+# 4. bring the stack back
+log "restarting consumers"
+systemctl start uconsole-4g-power 2>/dev/null
+sleep 3
+systemctl start uconsole-4g-data 2>/dev/null
+log "done"

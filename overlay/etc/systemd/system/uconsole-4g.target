@@ -1,0 +1,29 @@
+[Unit]
+Description=uConsole 4G modem stack (SIM7600: power, data, CLAT, GNSS)
+Documentation=file:///etc/uconsole-r01/4g.md
+# One switch for the whole extension.  The stack is OFF by default: every unit
+# below is disabled at boot, and this target is not enabled either.  When the
+# modem is wanted:
+#
+#     systemctl start uconsole-4g.target      # powers the module, brings up data
+#     systemctl stop  uconsole-4g.target      # stops everything, powers it down
+#
+# `stop` reaches the module itself: uconsole-4g-power.service has
+# ExecStop=4g-power.sh off, which sends AT+CPWROFF (a PWRKEY pulse cannot be used
+# while the module is running - it would just key it).
+Wants=uconsole-4g-power.service
+Wants=uconsole-4g-data.service
+Wants=clatd.service
+Wants=uconsole-4g-gps.service
+Wants=gpsd.socket
+# Diagnostics and repair: only meaningful while the modem is up, so they belong to
+# the target and stop with it.  The soak logger is deliberately not in here - it
+# is a bench instrument, started by hand when reception is under investigation.
+Wants=uconsole-gnss-watch.service
+Wants=uconsole-gnss-accept.timer
+Wants=gnss-health.timer
+Wants=uconsole-4g-watchdog.timer
+After=network-online.target
+
+[Install]
+WantedBy=multi-user.target

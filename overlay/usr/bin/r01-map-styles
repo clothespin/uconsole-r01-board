@@ -1,0 +1,24 @@
+#!/bin/sh
+# r01-map-styles - show every chafa symbol class for the same tile, one per screen.
+#
+# The console's own font (Terminus in kmscon) has almost no block glyphs: of
+# U+2580-259F only U+2588 is mapped, no quadrants, no sextants, no braille.  So
+# every "higher resolution" mode is really a Pango fallback (FreeSans for blocks
+# and quadrants, Noto Sans Symbols 2 for sextants) and the question is whether
+# those fallback cells line up with the 8x16 character grid.  This cycles them so
+# you can judge on the real screen.
+#
+#   r01-map-styles          # 6 s per style
+#   r01-map-styles 10       # 10 s per style
+set -u
+DELAY=${1:-6}
+COLS=$(stty size | cut -d' ' -f2)
+ROWS=$(stty size | cut -d' ' -f1)
+
+for style in block quad vhalf sextant half ascii; do
+	printf '\033[2J\033[H'
+	printf 'style: %s   (%sx%s)   [%s s]\n\n' "$style" "$COLS" "$ROWS" "$DELAY"
+	r01-map --raster --raster-style "$style" -s "${COLS}x$((ROWS - 2))" 2>&1
+	sleep "$DELAY"
+done
+printf '\033[2J\033[H'

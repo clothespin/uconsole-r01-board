@@ -1,0 +1,8 @@
+[Unit]
+Description=Prefer the LAN's DNS server while a LAN default route exists
+Requisite=uconsole-4g-data.service
+After=systemd-resolved.service uconsole-4g-data.service
+
+[Service]
+Type=oneshot
+ExecStart=/usr/lib/uconsole-r01/link-dns.sh
