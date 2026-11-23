@@ -65,9 +65,9 @@ ce7b7ddfaf5837fa5d26140c5cf4729aeaf9fdd6fd85d624f10e13d2e9517cb7 2895 755 overla
 b64d830e9304a9557e0b59b9a516e8673ebb628d20b8eae23bc70c71ae2149e9 5854 755 overlay/usr/lib/uconsole-r01/4g-cycle.sh
 3e7054f0be3b8688ada72113fa40c029e89cb3c53daefc8109d4daf4baea8fc3 8376 755 overlay/usr/lib/uconsole-r01/4g-data.sh
 123705a329f9701ae8da6dd4a2d5f30667501e4362076681e9cd78997060e5fc 2575 755 overlay/usr/lib/uconsole-r01/4g-gnss-reset.sh
-4d041eca3ecff9f3eb993cc445513b4db541fd5ff0f58dec6fd175d7a9440297 7999 755 overlay/usr/lib/uconsole-r01/4g-gps-enable.py
+2c13de7096c8b2aaf2db767f594d46e4dab76720de119cf3c908bdd3801ec798 8555 755 overlay/usr/lib/uconsole-r01/4g-gps-enable.py
 080820588c16a0725bb43344958dc1aaa605e739cddb7f447a40d7bd822c0f85 3945 755 overlay/usr/lib/uconsole-r01/4g-gps-recover.py
-3f1cc4bc939a68bbd2d2e62cf83f77637f2163fd83f7f35fe66207d9598e2968 6753 755 overlay/usr/lib/uconsole-r01/4g-power.sh
+5b4bd4dae72d0492db54159c041067d742db0b59caf375f20b4a1a9579618bb7 7025 755 overlay/usr/lib/uconsole-r01/4g-power.sh
 213b0f6da718eeb67eb62dda74b96002c4875c2b8483c69dce60abcc5789ea2a 4961 755 overlay/usr/lib/uconsole-r01/4g-watchdog.sh
 2fb0083b6df9ea624fdea382ce7cc5639df1f6a3f5045f8d0b817163fe8ee13f 2412 755 overlay/usr/lib/uconsole-r01/at.sh
 3b62c79f91f5cc0a723680c98959066526ac9a8b595b6070211a4297b589367f 577 755 overlay/usr/lib/uconsole-r01/battery-log.sh
@@ -96,4 +96,4 @@ e8df9cc3565f709eaac01222e8dacf954dd012fbd49f95f1efbf5574ae27b1a3 2888 755 overla
 c9d2691d0214ce1f87b33dbe6a21da3a4daf7f58fa0d371cf4e287eb7c7ea4b8 1635 755 overlay/usr/lib/uconsole-r01/s2idle-test.sh
 f7fa2b0de18f6501b56038b32fe059a7870e54894329e4665ec4cc98e94bc727 875 755 overlay/usr/lib/uconsole-r01/screen-fill.py
 17b7dcfe462ac0b9e867422aa2c4d8e164d1a2161048a0582c9d57de064e571f 1117 755 overlay/usr/lib/uconsole-r01/wifi-power.sh
-57fdebdc372426b5c17d1f48ed6145d9bbb6bc2b8dfa932e28bdbd9710f0aa99 4871 755 overlay/usr/local/bin/uconsole-status
+18b270dceee24a4fee1a443a820b4871d91730a9ac961c0b9341d79b6a42b7cb 5374 755 overlay/usr/local/bin/uconsole-status

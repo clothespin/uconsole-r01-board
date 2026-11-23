@@ -28,7 +28,19 @@ lsusb 2>/dev/null | grep -qi '1e0e:9001' && HAVE_MODEM=1
 
 # --- header -------------------------------------------------------------------
 BAT=/sys/class/power_supply/axp20x-battery
-printf 'uConsole R-01   kernel %s   up %s\n' "$(uname -r)" "$(uptime -p 2>/dev/null | sed 's/^up //')"
+# Arch carries no version in /etc/os-release (rolling), so the useful identity is the
+# distro name, the kernel release the image pins, and whether this is a testbed image.
+DISTRO=$( (. /etc/os-release 2>/dev/null; printf '%s' "${PRETTY_NAME:-Linux}") )
+if [ -f /etc/uconsole-release ]; then
+	IMG=$(head -1 /etc/uconsole-release)
+elif [ -f /TESTBED-IMAGE ]; then
+	IMG="testbed image, $(sed -n 's/^built *//p' /TESTBED-IMAGE | cut -c1-10)"
+else
+	IMG=""
+fi
+printf 'uConsole R-01   %s   kernel %s   up %s\n' "$DISTRO" "$(uname -r)" \
+	"$(uptime -p 2>/dev/null | sed 's/^up //')"
+[ -n "$IMG" ] && printf '%s\n' "$IMG"
 if [ -r "$BAT/capacity" ]; then
 	v=$(( $(cat "$BAT/voltage_now") / 100000 ))
 	i=$(( $(cat "$BAT/current_now") / 1000 ))
@@ -93,7 +105,7 @@ printf '%-8s ' gnss
 if [ "$HAVE_MODEM" = 0 ]; then
 	dim "n/a (module off)"; printf '\n'
 else
-	state=$(head -c 40 /run/uconsole-4g/gnss-state 2>/dev/null | tr -d '\n' | cut -d: -f1)
+	state=$(head -c 40 /run/uconsole-4g/gnss-state 2>/dev/null | awk '{print $1}')
 	last=$(tail -20000 /var/log/gnss.log 2>/dev/null | grep -m1 'GSV' | cut -c1-19)
 	if [ -n "$last" ]; then
 		printf 'engine %s  last GSV %s\n' "${state:-?}" "$last"

@@ -145,10 +145,13 @@ sleep 2
 gpioset -c gpiochip0 -C 4g-reset -t 5s,0 41=1 || fail "PB9 pulse failed"
 log "PB9 pulsed (RESET_MCU)"
 
-# Wait for enumeration so the unit's result reflects reality; one retry, because a
-# single press is not always enough after a long power-down.
+# Wait for enumeration so the unit's result reflects reality.  20 s was too short for a
+# cold module: the 2026-11-23 22:50 boot pressed, saw nothing for 20 s, pressed again, and
+# the module only appeared at ~50 s - the second press was unnecessary and the unit had
+# already reported a state that no longer matched reality.  60 s covers a cold start.
+ENUM_WAIT=${ENUM_WAIT:-60}
 for attempt in 1 2; do
-    for _ in $(seq 1 20); do
+    for _ in $(seq 1 "$ENUM_WAIT"); do
         if lsusb | grep -qi '1e0e:9001'; then
             log "modem present: $(lsusb | grep -i 1e0e)"
             exit 0
@@ -156,8 +159,8 @@ for attempt in 1 2; do
         sleep 1
     done
     [ "$attempt" = 1 ] || break
-    log "not enumerated after 20 s - pressing again"
+    log "not enumerated after ${ENUM_WAIT} s - pressing again"
     press_key 3000
     sleep 3
 done
-fail "modem did not enumerate within 40 s"
+fail "modem did not enumerate within $((ENUM_WAIT * 2)) s"

@@ -158,9 +158,18 @@ def take_at_lock(seconds=20):
 
 def main():
     lock = take_at_lock()  # noqa: F841 - held until exit
-    at_port, fd = find_at_port()
+    # The unit is ordered after uconsole-4g-data, but that guarantee is only as good as the
+    # power unit: on 2026-11-23 22:57 the power unit was restarted underneath, data was
+    # cancelled with "dependency", and this unit then found no port and failed - leaving a
+    # red line in the login panel for the rest of the boot.  Wait for the port instead.
+    deadline = time.time() + float(os.environ.get("GPS_AT_WAIT", "90"))
+    while True:
+        at_port, fd = find_at_port()
+        if fd is not None or time.time() > deadline:
+            break
+        time.sleep(2)
     if fd is None:
-        print("no AT port answered - is the modem enumerated?", file=sys.stderr)
+        print("no AT port answered within 90 s - is the modem enumerated?", file=sys.stderr)
         return 1
     try:
         print(f"AT on {at_port}")
