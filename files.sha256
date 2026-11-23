@@ -15,7 +15,6 @@ beb0393d88efa7782cbf124096a9148076d38f14598c05a44d99a59db2f7d03e 206 644 overlay
 b9d6edb7c509f7a1c34b723091481c70de78906d387625bdd53ff5dde6ea3d3c 381 644 overlay/etc/systemd/network/README-examples.txt
 526bc6a2ce6f9286eecea48b1fc6e5e6568baef9694c2695f79601de255aea74 38 0777 overlay/etc/systemd/system/autovt@.service
 6607c3174981726b95f9c3a0733254646a2aa6b298895a97442e000f334e4f73 1337 644 overlay/etc/systemd/system/clatd.service
-89ed039f5cfa057c0ec15c5a08454e95fa9bd187505644e33c6dffda86dd1e94 193 644 overlay/etc/systemd/system/devterm-r01-dispfd-daemon.service
 526bc6a2ce6f9286eecea48b1fc6e5e6568baef9694c2695f79601de255aea74 38 0777 overlay/etc/systemd/system/getty.target.wants/getty@tty1.service
 c0a16d6a0ded504285ff0516b94c1f2ccb3fe5a1174f162c8b988b42cbbb1198 645 644 overlay/etc/systemd/system/gnss-boot-watch.service
 a6b94555567893d46ba5ddd14862d293f71df80409dfccc2ec1349db995c14eb 352 644 overlay/etc/systemd/system/gnss-health.service
