@@ -1,0 +1,87 @@
+name: ci
+
+# docs/design-repos.md §5.2 (jobs), §5.7 (permissions). R0 created this file (§7): only `lint` has a
+# body. The other jobs are present but disabled with `if: ${{ false }}` — a job with no body must not
+# report green, because a green run means the job's stated assertion and nothing more (§5.1 rule 2,
+# §5.6).
+
+on:
+  pull_request:
+  push:
+    branches: [main]
+  schedule:
+    - cron: '17 4 * * 3'
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+jobs:
+  lint:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - name: Forbidden tracked paths (§2.6)
+        run: |
+          set -eu
+          pattern='(^|/)(pkg|ref|harvest)/|vmlinuz-stock|uc_board\.dtb|backup\.bin|grub\.cfg|extlinux\.conf|Image-5\.4|linux-5\.4|\.ko$|(^|/)lib/modules/|ML-TRIED|ML-OK'
+          hits=$(git ls-files | grep -E "$pattern" || true)
+          if [ -n "$hits" ]; then
+            echo "::error::forbidden tracked paths (design-repos.md §2.6):"
+            echo "$hits"
+            exit 1
+          fi
+          echo "ok: no forbidden path"
+      # TODO(R3): §5.2's `lint` also runs `shellcheck` over every tracked shell file and
+      # `systemd-analyze verify` over every .service/.target/.timer, in a container with systemd and
+      # no boot. Neither is faked here: there is no script or unit in the tree yet, and a
+      # half-implemented `systemd-analyze` outside a container would be a wrong gate rather than a
+      # weak one.
+
+  firmware:
+    # TODO(R3): exactly two binaries in firmware/; their sha256 equal to the values in
+    # firmware/SHA256SUMS and to §2.7's table; `git ls-files` shows no other binary. Fails today by
+    # definition — R3 copies the two blobs.
+    if: ${{ false }}
+    needs: lint
+    runs-on: ubuntu-latest
+    steps:
+      - run: echo 'not implemented (R3)'
+
+  secrets:
+    # TODO(R3): gitleaks over the tracked tree, plus a check that overlay/ contains no `shadow`,
+    # `machine-id`, `ssh_host_*`, PSK, or any LAN identifier (§2.3).
+    if: ${{ false }}
+    needs: lint
+    runs-on: ubuntu-latest
+    steps:
+      - run: echo 'not implemented (R3)'
+
+  provision:
+    # TODO(R3): provision.sh in a container: start from the pinned base rootfs tarball (sha256), sync
+    # from the pinned mirror list, install packages.txt, resolve and compare against packages.lock,
+    # apply overlay/, install firmware/, produce rootfs-arch-<tag>.tar.zst. Fails when a resolved
+    # package version differs from the lock, or the tarball cannot be produced (§5.2). The pin is a
+    # *pair* — rolling riscv64 mirrors cannot be pinned (see §5.2's paragraph and §6 open question 2).
+    if: ${{ false }}
+    needs: [lint, firmware]
+    runs-on: ubuntu-latest
+    steps:
+      - run: echo 'not implemented (R3)'
+
+  selftest-qemu:
+    # TODO(R3): boot that tarball under QEMU -M virt with a pinned kernel and run
+    # `uconsole-selftest --software`; fail on non-zero exit.
+    if: ${{ false }}
+    needs: provision
+    runs-on: ubuntu-latest
+    steps:
+      - run: echo 'not implemented (R3)'
+
+  lint-release:
+    # TODO(R3): on a 2026.11.15-r01.1-style tag also attach .sha256 and packages.lock (§5.2).
+    if: ${{ false }}
+    needs: [provision, selftest-qemu]
+    runs-on: ubuntu-latest
+    steps:
+      - run: echo 'not implemented (R3)'

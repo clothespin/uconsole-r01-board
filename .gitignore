@@ -1,0 +1,23 @@
+# Build outputs: everything here is reproducible from tracked content plus the pinned inputs
+# (packages.lock, mirrorlist.pin, the base rootfs tarball by sha256).
+
+# rootfs-arch-<tag>.tar.zst and its checksum, produced by provision/mkrootfs.sh
+*.tar.zst
+*.tar.zst.sha256
+rootfs/
+out/
+
+# pacman package cache from the provision job (§5.5 caches it in CI, never here)
+pkgcache/
+pacman-cache/
+
+# QEMU scratch from ci/qemu-selftest.sh
+*.qcow2
+*.img
+
+# first-boot state must never be capturable by accident (§2.3). These are *device* files, not repo
+# files: if one is ever written into overlay/ here, `lint`/`secrets` must still fail, so this is a
+# second line of defence only.
+overlay/etc/shadow
+overlay/etc/machine-id
+overlay/etc/ssh/ssh_host_*

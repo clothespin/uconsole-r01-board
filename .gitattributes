@@ -1,0 +1,3 @@
+# §4.3: the two shipped blobs are binary and must never appear as a text diff.
+firmware/brcmfmac43456-sdio.bin binary -diff
+firmware/BCM4345C5.hcd           binary -diff
