@@ -96,4 +96,4 @@ e8df9cc3565f709eaac01222e8dacf954dd012fbd49f95f1efbf5574ae27b1a3 2888 755 overla
 c9d2691d0214ce1f87b33dbe6a21da3a4daf7f58fa0d371cf4e287eb7c7ea4b8 1635 755 overlay/usr/lib/uconsole-r01/s2idle-test.sh
 f7fa2b0de18f6501b56038b32fe059a7870e54894329e4665ec4cc98e94bc727 875 755 overlay/usr/lib/uconsole-r01/screen-fill.py
 17b7dcfe462ac0b9e867422aa2c4d8e164d1a2161048a0582c9d57de064e571f 1117 755 overlay/usr/lib/uconsole-r01/wifi-power.sh
-9d031b61e21e2d716ca2d1ca6d09745a210f64ef3c152cc17ca298d3455be144 4687 755 overlay/usr/local/bin/uconsole-status
+57fdebdc372426b5c17d1f48ed6145d9bbb6bc2b8dfa932e28bdbd9710f0aa99 4871 755 overlay/usr/local/bin/uconsole-status
