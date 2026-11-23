@@ -10,6 +10,7 @@ bdbaee8b2c14a22673208bbd6712daeca96159e9351fa5bc676cb403eb8b84b1 339 644 overlay
 87349f52d39f4773381ad38a108f673a02344b80754bc3b5b488697e41fae664 238 644 overlay/etc/iwd/main.conf
 752836ee94ed399f6475416c00f6464d4a04d728ce80cbc1a2513f97ece2baca 988 644 overlay/etc/kmscon/kmscon.conf
 eb8d71b55d0172fe5ed03f62cd88d3cc21b4f071ff8ffb3e636188cebdd660fe 179 644 overlay/etc/logrotate.d/uconsole-gnss
+1c575c48c73acb7c737cf6392067edf340dc3f0cc6f865bb38002c9e8f2e02cd 424 644 overlay/etc/profile.d/00-uconsole-status.sh
 a00ddc3cb7740ca0b6c73c5e30a85e8540924c37ff1336b1032acf019771682b 802 0440 overlay/etc/sudoers.d/zz-wheel-nopasswd
 beb0393d88efa7782cbf124096a9148076d38f14598c05a44d99a59db2f7d03e 206 644 overlay/etc/systemd/network/80-wlan.network
 b9d6edb7c509f7a1c34b723091481c70de78906d387625bdd53ff5dde6ea3d3c 381 644 overlay/etc/systemd/network/README-examples.txt
@@ -95,3 +96,4 @@ e8df9cc3565f709eaac01222e8dacf954dd012fbd49f95f1efbf5574ae27b1a3 2888 755 overla
 c9d2691d0214ce1f87b33dbe6a21da3a4daf7f58fa0d371cf4e287eb7c7ea4b8 1635 755 overlay/usr/lib/uconsole-r01/s2idle-test.sh
 f7fa2b0de18f6501b56038b32fe059a7870e54894329e4665ec4cc98e94bc727 875 755 overlay/usr/lib/uconsole-r01/screen-fill.py
 17b7dcfe462ac0b9e867422aa2c4d8e164d1a2161048a0582c9d57de064e571f 1117 755 overlay/usr/lib/uconsole-r01/wifi-power.sh
+9d031b61e21e2d716ca2d1ca6d09745a210f64ef3c152cc17ca298d3455be144 4687 755 overlay/usr/local/bin/uconsole-status

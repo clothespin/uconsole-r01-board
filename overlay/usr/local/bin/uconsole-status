@@ -1,0 +1,118 @@
+#!/bin/bash
+# One screen that answers "did all the hardware come up?" after a boot.
+#
+#   uconsole-status            # the panel
+#   uconsole-status --plain    # no colour (for logs)
+#
+# Deliberately bounded: no command here may block for more than ~2 s, because this
+# runs at login.  Anything that needs the modem is skipped when the module is absent.
+set -u
+
+COLOUR=1
+[ "${1:-}" = "--plain" ] && COLOUR=0
+if [ "$COLOUR" = 1 ] && [ -t 1 ]; then
+	g=$'\033[32m' r=$'\033[31m' y=$'\033[33m' d=$'\033[2m' n=$'\033[0m'
+else
+	g='' r='' y='' d='' n=''
+fi
+ok() { printf '%s%s%s' "$g" "$1" "$n"; }
+bad() { printf '%s%s%s' "$r" "$1" "$n"; }
+warn() { printf '%s%s%s' "$y" "$1" "$n"; }
+dim() { printf '%s%s%s' "$d" "$1" "$n"; }
+
+HAVE_MODEM=0
+lsusb 2>/dev/null | grep -qi '1e0e:' && HAVE_MODEM=1
+
+# --- header -------------------------------------------------------------------
+KREL=$(uname -r)
+UP=$(uptime -p 2>/dev/null | sed 's/^up //')
+BAT=/sys/class/power_supply/axp20x-battery
+if [ -r "$BAT/capacity" ]; then
+	cap=$(cat "$BAT/capacity")
+	cur=$(( $(cat "$BAT/current_now") / 1000 ))
+	volt=$(( $(cat "$BAT/voltage_now") / 100000 ))
+	state=$(cat "$BAT/status" 2>/dev/null || echo -)
+	printf 'uConsole R-01   kernel %s   up %s\n' "$KREL" "$UP"
+	printf 'battery %s%%  %s.%s V  %s mA (%s)\n' "$cap" $((volt / 10)) $((volt % 10)) "$cur" "$state"
+else
+	printf 'uConsole R-01   kernel %s   up %s\n' "$KREL" "$UP"
+fi
+printf '%s\n' "----------------------------------------------------------------------"
+
+# --- display ------------------------------------------------------------------
+dsi=/sys/class/drm/card0-DSI-1/status
+dst=$(cat $dsi 2>/dev/null || echo missing)
+bl=$(cat /sys/class/backlight/backlight/brightness 2>/dev/null || echo -)
+con=$(systemctl is-active kmsconvt@tty1 2>/dev/null)
+printf '%-8s ' display
+if [ "$dst" = connected ]; then
+	ok "DSI-1 connected"; printf '  720x1280  backlight %s  kmscon %s\n' "$bl" "$con"
+else
+	bad "DSI-1 $dst"; printf '  backlight %s  kmscon %s\n' "$bl" "$con"
+fi
+
+# --- wifi ---------------------------------------------------------------------
+printf '%-8s ' wifi
+if [ -e /sys/class/net/wlan0 ]; then
+	addr=$(ip -brief -4 addr show wlan0 2>/dev/null | awk '{print $3}')
+	drv=$(basename "$(readlink -f /sys/class/net/wlan0/device/driver 2>/dev/null)" 2>/dev/null)
+	sig=$(iw dev wlan0 link 2>/dev/null | awk '/signal/{print $2" "$3}')
+	ok "wlan0 up"; printf '  %s  %s  %s %s\n' "${addr:-no address}" "${drv:-?}" "${sig:-no link}"
+else
+	bad "wlan0 absent"; printf '\n'
+fi
+
+# --- bluetooth ----------------------------------------------------------------
+printf '%-8s ' bt
+if [ -e /sys/class/bluetooth/hci0 ]; then
+	btaddr=$(sed -n 's/^Address: *//p' /proc/net/bluetooth/dev 2>/dev/null)
+	fw=$(dmesg 2>/dev/null | awk '/Bluetooth: hci0: BCM/{print $NF; exit}')
+	state=$(ls /sys/class/bluetooth/hci0/ 2>/dev/null | grep -c . >/dev/null && echo up)
+	ok "hci0 up"; printf '  firmware %s\n' "${fw:-unknown}"
+else
+	bad "hci0 absent"; printf '\n'
+fi
+
+# --- 4G -----------------------------------------------------------------------
+printf '%-8s ' 4g
+if [ "$HAVE_MODEM" = 1 ]; then
+	id=$(lsusb | grep -i 1e0e | sed 's/.*ID //;s/ .*//')
+	at=/usr/lib/uconsole-r01/at.sh
+	csq=""
+	reg=""
+	if [ -x "$at" ]; then
+		csq=$(timeout 3 "$at" 'AT+CSQ' 1 2>/dev/null | awk -F'[:,]' '/CSQ:/{print $2+0}')
+		reg=$(timeout 3 "$at" 'AT+CEREG?' 1 2>/dev/null | sed -n 's/.*+CEREG: [0-9]*,\([0-9]*\).*/\1/p')
+	fi
+	ok "module $id"; printf '  %s  %s%s\n' \
+		"${csq:+signal ${csq%%,*} dBm-ish}" "${reg:+LTE reg $reg}" \
+		"$([ -z "$csq$reg" ] && echo 'no AT reply')"
+	w=$(ip -brief -6 addr show wwan0 2>/dev/null | awk '{print $3}')
+	c=$(ip -brief -4 addr show clat 2>/dev/null | awk '{print $3}')
+	printf '%-8s   wwan0 %s   clat %s\n' "" "${w:--}" "${c:--}"
+else
+	dim "module off (sudo r01-4g-on)"; printf '\n'
+fi
+
+# --- GNSS ---------------------------------------------------------------------
+printf '%-8s ' gnss
+if [ "$HAVE_MODEM" = 0 ]; then
+	dim "n/a (module off)"; printf '\n'
+elif command -v r01-gnss-status >/dev/null 2>&1; then
+	timeout 4 r01-gnss-status --short 2>/dev/null | tr '\n' ' ' | cut -c1-60
+	printf '\n'
+else
+	printf 'no r01-gnss-status\n'
+fi
+
+# --- storage and units --------------------------------------------------------
+root=$(df -h / 2>/dev/null | awk 'NR==2{printf "%s used of %s (%s)", $3, $2, $5}')
+printf '%-8s %s\n' storage "$root"
+failed=$(systemctl --failed --plain --no-legend --no-pager 2>/dev/null | wc -l)
+printf '%-8s ' units
+if [ "$failed" = 0 ]; then
+	ok "no failed units"
+else
+	bad "$failed failed"; printf ' (%s)' "$(systemctl --failed --plain --no-legend --no-pager 2>/dev/null | awk '{print $1}' | tr '\n' ' ' | cut -c1-50)"
+fi
+printf '\n'
