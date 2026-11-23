@@ -7,6 +7,10 @@ Wants=uconsole-4g-data.service
 # stuck activating or dead, so it must not be ordered behind it.
 
 [Service]
+# Stopping the 4G target mid-run must not leave a red unit behind.
+SuccessExitStatus=SIGTERM
+KillSignal=SIGTERM
+KillMode=mixed
 Type=oneshot
 ExecStart=/usr/lib/uconsole-r01/4g-watchdog.sh
 TimeoutStartSec=90

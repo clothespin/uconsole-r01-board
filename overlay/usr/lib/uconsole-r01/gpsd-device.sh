@@ -30,6 +30,13 @@ if [ -r "$override_file" ]; then
     fi
 fi
 
+# --require-stream: only answer when NMEA is proven to be flowing.  gpsd asks for this, so
+# that a port which merely exists (e.g. /dev/ttyUSB-modem resolved mid-enumeration, or the
+# silent interface 01) cannot leave gpsd "active" while producing nothing - the failure
+# mode that made gpspipe time out and the panel report "no-stream" (2026-11-23 23:16).
+require_stream=0
+[ "${1:-}" = "--require-stream" ] && require_stream=1
+
 candidate=$(/usr/bin/python3 /usr/lib/uconsole-r01/portfind.py --nmea 2>/dev/null) || candidate=""
 
 # 0b. a USB GNSS receiver outranks the modem's internal receiver: it is the
@@ -47,6 +54,11 @@ case "$candidate" in
            exit 0
        fi ;;
 esac
+
+if [ "$require_stream" = 1 ]; then
+    # no proven stream: let the caller fail and retry rather than open a silent port
+    exit 1
+fi
 
 # Interface 03 is the one that carries NMEA on this firmware (04 and 01 are silent,
 # measured 2026-11-22 07:31).  The udev names are kept as a second choice.

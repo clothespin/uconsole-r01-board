@@ -20,7 +20,7 @@ b9d6edb7c509f7a1c34b723091481c70de78906d387625bdd53ff5dde6ea3d3c 381 644 overlay
 c0a16d6a0ded504285ff0516b94c1f2ccb3fe5a1174f162c8b988b42cbbb1198 645 644 overlay/etc/systemd/system/gnss-boot-watch.service
 a6b94555567893d46ba5ddd14862d293f71df80409dfccc2ec1349db995c14eb 352 644 overlay/etc/systemd/system/gnss-health.service
 8c54f21c7fdfd58048e0608dabee0e7afcea4c850679c2cf34283f9033e3885c 321 644 overlay/etc/systemd/system/gnss-health.timer
-02e78757bf7038ca3ecf5f3e433b35e51d82c118b11696ca6af59114d62a8e98 1628 644 overlay/etc/systemd/system/gpsd.service.d/10-uconsole-4g.conf
+3fe7d850e4b69d967ae171669c86dba793e12101bf48c6054ddfe596817b4f04 1684 644 overlay/etc/systemd/system/gpsd.service.d/10-uconsole-4g.conf
 ce333bfeffed3a14fce7cbc2a595ee61e5043faf12c321a74cd320ad580de54d 202 644 overlay/etc/systemd/system/gpsd.socket.d/10-uconsole-4g.conf
 3118fd41776229a1eaa63749308552762d1dc70748639ea844db78b54677f457 40 0777 overlay/etc/systemd/system/multi-user.target.wants/remote-fs.target
 c5e81ddf8103582c2978958c2658d8859bf3d117f48b225574e11f759e5aa053 46 0777 overlay/etc/systemd/system/sockets.target.wants/systemd-userdbd.socket
@@ -28,7 +28,7 @@ c5e81ddf8103582c2978958c2658d8859bf3d117f48b225574e11f759e5aa053 46 0777 overlay
 83b8170c37253ab95c681a335a7fb05071477b3e77e8e5da2079f2d9e8e088ad 1108 644 overlay/etc/systemd/system/uconsole-4g-data.service
 9277313feaecc9c782dd3f09b3e78f6ed28e01c8cecb71a8e9aa55ba8cc6ef92 539 644 overlay/etc/systemd/system/uconsole-4g-gps.service
 a11eab4644d42e05e7e78bcd2b63e1ddcecee1b2664d2d41c853667b3768b057 1186 644 overlay/etc/systemd/system/uconsole-4g-power.service
-f638430f2869ce8ceaf3cfdb69e539961291b32625f6cdc4aac7bd71979ca987 428 644 overlay/etc/systemd/system/uconsole-4g-watchdog.service
+042e1acdc3cba251c54ec772541bc957c5e2096be0dde4ddd7ad7e5ff8fb4074 555 644 overlay/etc/systemd/system/uconsole-4g-watchdog.service
 08860ce79a6b28b3b99c21804de4019e9ded5780f3a3f2307088313b63d7c748 249 644 overlay/etc/systemd/system/uconsole-4g-watchdog.timer
 a7c7074c7eebca97c795b029ee1bca633369b407ee3ec851bfdb9078cd634e9b 1234 644 overlay/etc/systemd/system/uconsole-4g.target
 7008dfa5bae1f899074c2b37e924d7d636f682a901b0a8a47b61d66d7836da83 144 644 overlay/etc/systemd/system/uconsole-battery-log.service
@@ -88,7 +88,7 @@ ce3ff532daf51d09c7a3720b2332568c69133df93afa69a405b994b761f5e7b3 5257 755 overla
 044581304d987c03dea1a1d8ce32c06c386d40cf14f3c56e8608578a5701f963 5671 755 overlay/usr/lib/uconsole-r01/gnss-watch.py
 789f40777dc777901f96929afe67b88f816707e5fdc2a2d0a25bddada1b607de 3841 755 overlay/usr/lib/uconsole-r01/gnss-watch.sh
 5bdc6bb1261c0b9fc0e78e6211e4d476ae7e355fa1ba6254530060a0cb7031e6 1449 755 overlay/usr/lib/uconsole-r01/gps-usb-scan.sh
-8ca76aa73269f578aaf3f3b6eb1c3f3afec85e0f794fa76506eac5959ac897f6 2294 755 overlay/usr/lib/uconsole-r01/gpsd-device.sh
+6318f75d6677d807a1e827f76721c21a85f3a0c66dd8a993681f5138b5908ab5 2858 755 overlay/usr/lib/uconsole-r01/gpsd-device.sh
 7392ad11ff4266d0f2add7823ab7e93c8672421492b1e626d00c6562f67af766 1209 755 overlay/usr/lib/uconsole-r01/link-dns.sh
 24f79357f9ea50659cc004147aa14c5267e8e66211d6a72d9b9da03625e741f1 4235 755 overlay/usr/lib/uconsole-r01/portfind.py
 32c87572ef2ddee6dc292095e546c96f269b12f1135eb0c81a8f6885f60bfb44 2982 755 overlay/usr/lib/uconsole-r01/power-sweep.sh
@@ -96,4 +96,4 @@ e8df9cc3565f709eaac01222e8dacf954dd012fbd49f95f1efbf5574ae27b1a3 2888 755 overla
 c9d2691d0214ce1f87b33dbe6a21da3a4daf7f58fa0d371cf4e287eb7c7ea4b8 1635 755 overlay/usr/lib/uconsole-r01/s2idle-test.sh
 f7fa2b0de18f6501b56038b32fe059a7870e54894329e4665ec4cc98e94bc727 875 755 overlay/usr/lib/uconsole-r01/screen-fill.py
 17b7dcfe462ac0b9e867422aa2c4d8e164d1a2161048a0582c9d57de064e571f 1117 755 overlay/usr/lib/uconsole-r01/wifi-power.sh
-18b270dceee24a4fee1a443a820b4871d91730a9ac961c0b9341d79b6a42b7cb 5374 755 overlay/usr/local/bin/uconsole-status
+f44a47968d545d872c69912ddbfede1dbf87dd33b5607afeb3f5ff86eb6345a2 5677 755 overlay/usr/local/bin/uconsole-status

@@ -97,7 +97,15 @@ if [ "$HAVE_MODEM" = 1 ]; then
 	printf '%-8s   wwan0 %s\n' "" "$(ip -brief -6 addr show wwan0 2>/dev/null | awk '{print $3}')"
 	printf '%-8s   clat  %s\n' "" "$(ip -brief -4 addr show clat 2>/dev/null | awk '{print $3}')"
 else
-	dim "module off (sudo r01-4g-on)"; printf '\n'
+	# "off" and "should be on but is not" are different problems; say which.
+	tgt=$(systemctl is-enabled uconsole-4g.target 2>/dev/null)
+	pwr=$(systemctl is-active uconsole-4g-power 2>/dev/null)
+	if [ "$tgt" = enabled ]; then
+		bad "module absent (target enabled, power unit $pwr)"
+	else
+		dim "module off (sudo r01-4g-on)"; printf '\n'
+	fi
+	printf '\n'
 fi
 
 # --- GNSS ---------------------------------------------------------------------
