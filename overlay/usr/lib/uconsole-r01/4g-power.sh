@@ -47,10 +47,28 @@ free_line141() {
     done
 }
 
+# gpioset -t toggles the line after the period but does NOT exit, so a call that waits for
+# it to return hangs forever: `systemctl stop uconsole-4g-power` then hit TimeoutStopSec and
+# was logged as "Failed with result 'timeout'" (2026-11-23 23:06).  Hold the line for the
+# period, then kill the helper so the line is released and the call returns.
+hold_line() { # hold_line <line> <consumer> <ms>
+    local line=$1 consumer=$2 ms=$3 pid waited=0 limit
+    gpioset -c /dev/gpiochip0 -C "$consumer" -t "${ms}ms,0" "$line=1" &
+    pid=$!
+    limit=$(( ms / 1000 + 2 ))
+    while [ "$waited" -lt "$limit" ]; do
+        kill -0 "$pid" 2>/dev/null || break
+        sleep 1
+        waited=$((waited + 1))
+    done
+    kill "$pid" 2>/dev/null || true
+    wait "$pid" 2>/dev/null || true
+}
+
 press_key() {
     local ms=$1
     free_line141
-    gpioset -c /dev/gpiochip0 -C 4g-pwrkey -t "${ms}ms,0" 141=1 || fail "PWRKEY press failed"
+    hold_line 141 4g-pwrkey "$ms" || fail "PWRKEY press failed"
     log "PWRKEY pressed ${ms} ms (POWER_MCU)"
 }
 
@@ -142,7 +160,7 @@ press_key 3000
 sleep 2
 
 # PB9: high 5 s, then low (the vendor script's sleep 5; gpioset -t toggles).
-gpioset -c gpiochip0 -C 4g-reset -t 5s,0 41=1 || fail "PB9 pulse failed"
+hold_line 41 4g-reset 5000 || fail "PB9 pulse failed"
 log "PB9 pulsed (RESET_MCU)"
 
 # Wait for enumeration so the unit's result reflects reality.  20 s was too short for a

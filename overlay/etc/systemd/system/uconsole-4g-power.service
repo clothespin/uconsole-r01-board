@@ -19,7 +19,7 @@ TimeoutStartSec=90
 # ExecStop sends AT+CPWROFF (8 s), then presses PWRKEY for 4.5 s and watches USB for
 # up to ~45 s, so 40 s was cutting it off mid-shutdown (failed with 'timeout' even
 # though the module did power down).
-TimeoutStopSec=40
+TimeoutStopSec=60
 RemainAfterExit=yes
 # gpioset -z leaves a daemon holding PWRKEY asserted; it must outlive this unit.
 KillMode=mixed

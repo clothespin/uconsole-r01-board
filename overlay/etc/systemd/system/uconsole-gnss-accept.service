@@ -12,7 +12,11 @@ Type=oneshot
 ExecStart=/usr/bin/r01-gnss-gate
 # A failing gate is information, not a unit failure: the gate tool exits 1..4
 # when a gate fails, and that must not mark the boot degraded.
-SuccessExitStatus=1 2 3 4
+SuccessExitStatus=1 2 3 4 SIGTERM
+# Stopping the 4G target while a gate run is in flight kills this unit; that is a stop,
+# not a failure, and a red unit in `systemctl --failed` is what the panel reports.
+KillSignal=SIGTERM
+KillMode=mixed
 StandardOutput=append:/var/log/gnss-accept.log
 StandardError=append:/var/log/gnss-accept.log
 TimeoutStartSec=180
