@@ -29,7 +29,11 @@ link_present() { [ -d "/sys/class/net/$NET" ]; }
 wait_for_link() {
     local i
     for i in $(seq 1 90); do
-        if link_present && ip -4 -brief addr show dev "$NET" 2>/dev/null | grep -q 'inet '; then
+        # `ip -4 -brief` prints "usb0 UNKNOWN 192.168.225.26/24 metric 100" - no "inet"
+        # token at all, so grepping for 'inet' in brief output never matches and the
+        # unit sat in this loop until TimeoutStartSec killed it (2026-11-24: three
+        # timeouts, restart counter 3).  The non-brief, one-line form does carry it.
+        if link_present && ip -4 -o addr show dev "$NET" 2>/dev/null | grep -q ' inet '; then
             return 0
         fi
         sleep 2
