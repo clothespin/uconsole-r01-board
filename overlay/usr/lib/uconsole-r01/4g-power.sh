@@ -73,62 +73,41 @@ press_key() {
 }
 
 modem_off() {
-    local at port
-    for at in /dev/ttyUSB-at /dev/ttyUSB2 /dev/ttyUSB3; do
-        [ -c "$at" ] || continue
-        port=$at
-        break
-    done
-    if [ -n "${port:-}" ]; then
-        log "sending AT+CPWROFF on $port"
-        python3 - "$port" <<'PY' || true
-import os, select, sys, termios, time, tty
-fd = os.open(sys.argv[1], os.O_RDWR | os.O_NOCTTY | os.O_NONBLOCK)
+    # Press the power key; do NOT send AT+CPWROFF first.
+    #
+    # Measured 2026-11-24 04:27: the 9011 firmware answers CPWROFF with OK and the
+    # module leaves USB, but it comes back in a state that a PWRKEY press does not
+    # wake - two 3 s presses and a 5 s press all failed to produce 1e0e on USB, and
+    # only a board power cycle (VBAT removal) brought the modem back.  A key press
+    # alone has always worked, so the graceful path is gone; set
+    # R01_4G_GRACEFUL=1 if a firmware revision ever needs it again.
+    if [ "${R01_4G_GRACEFUL:-0}" = 1 ]; then
+        port=$(/usr/bin/python3 /usr/lib/uconsole-r01/portfind.py --at 2>/dev/null || true)
+        if [ -n "$port" ] && [ -c "$port" ]; then
+            log "sending AT+CPWROFF on $port (R01_4G_GRACEFUL=1)"
+            AT_PORT="$port" /usr/bin/python3 - <<'PYEOF' 2>/dev/null || true
+import os, select, termios, time, tty
+dev = os.environ["AT_PORT"]
+fd = os.open(dev, os.O_RDWR | os.O_NOCTTY | os.O_NONBLOCK)
 tty.setraw(fd)
+a = termios.tcgetattr(fd)
+a[2] = (a[2] & ~termios.CSIZE) | termios.CS8 | termios.CLOCAL | termios.CREAD
+a[4] = a[5] = termios.B115200
+termios.tcsetattr(fd, termios.TCSANOW, a)
 os.write(fd, b"AT+CPWROFF\r")
-deadline = time.time() + 8
-buf = b""
-while time.time() < deadline:
-    r, _, _ = select.select([fd], [], [], 0.3)
-    if r:
-        try:
-            chunk = os.read(fd, 4096)
-        except OSError:
-            break
-        if not chunk:
-            break
-        buf += chunk
-        if b"OK" in buf or b"ERROR" in buf:
-            print(buf.decode(errors="replace").strip())
-            break
+end = time.time() + 8
+while time.time() < end:
+    select.select([fd], [], [], 0.3)
 os.close(fd)
-PY
-    else
-        log "no AT port: module not up, nothing to power down"
+PYEOF
+            sleep 2
+        fi
     fi
 
-    # This firmware answers ERROR to AT+CPWROFF (measured 2026-11-22 14:05), so the
-    # fallback is the power key: 4500 ms presses PWRKEY long enough to shut down
-    # (polarity table in the header; the module leaves USB 19-24 s later).
-    for attempt in 1 2; do
-        for i in $(seq 1 12); do
-            if ! lsusb -d 1e0e: >/dev/null 2>&1; then
-                log "module powered down (gone from USB after ${i}s); letting the shutdown finish"
-                date +%s > /run/uconsole-4g/powered-off-at 2>/dev/null || true
-                sleep 10
-                exit 0
-            fi
-            sleep 1
-        done
-        [ "$attempt" = 1 ] || break
-        log "still on USB after AT+CPWROFF - pressing PWRKEY 4500 ms"
-        press_key 4500
-    done
-    # 12 s is enough in every measurement so far (1 s and 8 s), and this runs from
-    # ExecStop, i.e. on `systemctl stop` and on shutdown.  A shutdown does not need
-    # the press at all - the rails drop and the module goes with them - so the wait
-    # is short and never fatal; a mid-session stop is what this is really for.
-    for i in $(seq 1 12); do
+    # The power key: 4500 ms on a running module is a shutdown (polarity table in
+    # the header; it leaves USB within ~25 s).
+    press_key 4500
+    for i in $(seq 1 30); do
         lsusb -d 1e0e: >/dev/null 2>&1 || { log "module powered down (gone from USB after ${i}s)"; exit 0; }
         sleep 1
     done

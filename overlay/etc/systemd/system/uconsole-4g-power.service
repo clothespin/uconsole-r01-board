@@ -6,7 +6,10 @@ Documentation=file:///etc/uconsole-r01/4g.md
 After=systemd-udev-settle.service
 ConditionPathExists=/dev/gpiochip0
 # Nothing else in the boot path depends on this; a failure must not stop the login.
-Before=getty@tty1.service kmsconvt@tty1.service
+# Deliberately NOT ordered before the console: a boot that waits for the radio
+# before starting getty is a boot you cannot debug (2026-11-24: the module was
+# powered off, this unit waited for an enumeration that could not happen, and
+# tty1 sat at an echoing VT with no login for minutes).
 
 [Service]
 Type=oneshot
