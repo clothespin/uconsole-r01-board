@@ -45,6 +45,7 @@ write_status() {
     gw=$(ip -4 route show default dev "$NET" 2>/dev/null | awk '{print $3}' | head -1)
     {
         echo "mode=rndis"
+        echo "state=up"
         echo "device=$NET"
         echo "address=${v4%/*}"
         echo "gateway=${gw:-none}"
@@ -62,7 +63,15 @@ start)
     ;;
 stop)
     : > "$STATE/stopped"
-    rm -f "$STATUS"
+    # Keep the file and mark it stopped: deleting it made "no status file" ambiguous -
+    # it meant both "never configured" and "was up, now off" (2026-11-24, acceptance
+    # could not tell why the file was missing).
+    {
+        echo "mode=none"
+        echo "state=stopped"
+        echo "device=$NET"
+        echo "updated=$(date -Is)"
+    } > "$STATUS"
     log "link recorded as stopped (the module keeps its own state)"
     ;;
 status)

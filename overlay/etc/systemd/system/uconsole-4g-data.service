@@ -17,9 +17,14 @@ Type=oneshot
 RemainAfterExit=yes
 ExecStart=/usr/lib/uconsole-r01/4g-data.sh start
 ExecStop=/usr/lib/uconsole-r01/4g-data.sh stop
+# Type=oneshot + RemainAfterExit: a stop that arrives while start() is still waiting
+# for the DHCP lease kills the script with SIGTERM, and systemd then records the unit
+# as failed even though the stop job itself succeeded (measured 2026-11-24 05:52:
+# 'Job .../stop finished, result=done' yet 'is-active -> failed').
+SuccessExitStatus=143
 TimeoutStartSec=180
-# A stop is now local bookkeeping (create the stopped marker, drop the status
-# file) and cannot block on the module, so the backstop only covers a stuck exec.
+# A stop is now local bookkeeping (create the stopped marker, write the stopped
+# state) and cannot block on the module, so the backstop only covers a stuck exec.
 TimeoutStopSec=30
 KillMode=mixed
 # The link is cheap to re-establish; retry rather than leaving the box without a
