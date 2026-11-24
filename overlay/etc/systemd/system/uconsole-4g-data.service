@@ -1,14 +1,16 @@
 [Unit]
 # Stopped together with the modem by `systemctl stop uconsole-4g.target`.
 PartOf=uconsole-4g.target
-Description=uConsole cellular data (SIM7600G-H over QMI, wwan0)
-# The module has to be powered and enumerated first; NetworkManager/ModemManager
-# are told to stay away from wwan0/cdc-wdm0 by 90-unmanaged-modem.rules, because
-# a second QMI client holding the CTL channel makes qmicli's client allocation
-# time out.
-Requires=uconsole-4g-power.service
-After=uconsole-4g-power.service systemd-resolved.service
-Wants=systemd-resolved.service clatd.service
+Description=uConsole cellular data (SIM7600G-H over RNDIS, usb0)
+# The module has to be powered and enumerated first, and usb0 is addressed by
+# systemd-networkd (etc/systemd/network/90-usb0.network): the module runs DHCP
+# and NAT itself, so this unit only waits for the lease and records it.
+# Wants, not Requires: a cold module can take longer than the power unit's start
+# timeout, and Requires turns that into "data never configured" even though the
+# module comes up seconds later.  start() waits for the device itself.
+Wants=uconsole-4g-power.service
+After=uconsole-4g-power.service systemd-networkd.service
+Wants=systemd-networkd.service
 
 [Service]
 Type=oneshot
@@ -16,12 +18,12 @@ RemainAfterExit=yes
 ExecStart=/usr/lib/uconsole-r01/4g-data.sh start
 ExecStop=/usr/lib/uconsole-r01/4g-data.sh stop
 TimeoutStartSec=180
-# A stop that cannot talk to the module must not wedge the unit: 4g-data.sh bounds
-# its own qmicli calls, and this backstop kills whatever is left.
+# A stop is now local bookkeeping (create the stopped marker, drop the status
+# file) and cannot block on the module, so the backstop only covers a stuck exec.
 TimeoutStopSec=30
 KillMode=mixed
-# The call is cheap to redo and the modem renegotiates its address; retry rather
-# than leaving the box with a half-configured wwan0.
+# The link is cheap to re-establish; retry rather than leaving the box without a
+# recorded data path.
 Restart=on-failure
 RestartSec=60
 

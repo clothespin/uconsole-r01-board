@@ -19,7 +19,7 @@ set -u
 
 LINE=141
 CHIP=/dev/gpiochip0
-CONSUMERS="uconsole-4g-data clatd gpsd uconsole-gnss-watch uconsole-4g-gps"
+CONSUMERS="uconsole-4g-data gpsd uconsole-gnss-watch uconsole-4g-gps"
 
 log() { echo "4g-cycle: $*"; }
 
@@ -85,13 +85,13 @@ log "PWRKEY asserted for 3000 ms (power on)"
 gpioset -c /dev/gpiochip0 -C 4g-cycle -t 3000ms,0 "$LINE=1" || { log "press failed"; exit 1; }
 
 for i in $(seq 1 45); do
-    if lsusb | grep -qi '1e0e:9001'; then
+    if lsusb | grep -qiE '1e0e:9[0-9]{3}'; then
         log "module enumerated after ${i}s: $(lsusb | grep -i 1e0e)"
         break
     fi
     sleep 1
 done
-lsusb | grep -qi '1e0e:9001' || { log "module did not enumerate within 45 s"; exit 1; }
+lsusb | grep -qiE '1e0e:9[0-9]{3}' || { log "module did not enumerate within 45 s"; exit 1; }
 
 # 4. bring the stack back
 log "restarting consumers"

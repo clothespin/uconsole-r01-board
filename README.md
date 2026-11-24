@@ -9,10 +9,10 @@ installs and checks them. Repo topology is `design-repos.md` §2.3/§4.3; this r
 
 | path | what it is | count |
 |---|---|---|
-| `overlay/` | every file the image needs beyond the Arch base: systemd units, udev rules, `uconsole-r01` helpers, network/DNS/CLAT config | 91 paths |
+| `overlay/` | every file the image needs beyond the Arch base: systemd units, udev rules, `uconsole-r01` helpers, network/DNS config | 88 paths |
 | `firmware/` | the three D4 files, `PROVENANCE.md`, `SHA256SUMS` | 3 blobs |
 | `provision/` | `packages.txt` (what the image installs) and `packages.lock` (the measured 199-package set it was captured from) | 2 files |
-| `files.sha256` | manifest of every shipped path: sha256, size, mode | 94 entries |
+| `files.sha256` | manifest of every shipped path: sha256, size, mode | 91 entries |
 | `scripts/` | `mkmanifest.sh` (regenerates the manifest), `apply-overlay.sh` (verifies, then installs), `check-execstart.sh` (unit → provider check) | 3 scripts |
 | `tests/` | `run-tests.sh`: install into scratch roots, diff against the captured rootfs, mutate a file and prove the installer refuses | 1 script, 6 tests |
 | `docs/GAPS.md` | what this repo does **not** reproduce, measured and reported rather than guessed | — |

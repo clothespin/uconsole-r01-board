@@ -31,7 +31,7 @@ AT() { /usr/lib/uconsole-r01/at.sh "$@"; }
 [ -c /dev/gpiochip0 ] || { log "no gpiochip0"; exit 1; }
 
 log "stopping consumers"
-systemctl stop gnss-sky gnss-watch uconsole-4g-gps gpsd clatd uconsole-4g-data 2>/dev/null
+systemctl stop gnss-sky gnss-watch uconsole-4g-gps gpsd uconsole-4g-data 2>/dev/null
 
 if [ "$KEEP" = 0 ]; then
     log "GPS-only, DPO off: $(AT AT+CGNSSMODE=0,0 4)"
@@ -41,15 +41,15 @@ fi
 
 log "power off via AT+CPOF"
 AT AT+CPOF 5 >/dev/null
-for i in $(seq 1 30); do lsusb | grep -qi '1e0e:900' || { log "module off after ${i}s"; break; }; sleep 1; done
-lsusb | grep -qi '1e0e:900' && log "WARNING: still on USB"
+for i in $(seq 1 30); do lsusb | grep -qiE '1e0e:9[0-9]{3}' || { log "module off after ${i}s"; break; }; sleep 1; done
+lsusb | grep -qiE '1e0e:9[0-9]{3}' && log "WARNING: still on USB"
 
 # The guide's PWRKEY pulse (3.2.1): 100-500 ms active low, typ 500 ms.
 # PE13 high through Q1 pulls PWRKEY low, so this is gpioset -t 500ms,0.
 log "PWRKEY pulse 500 ms"
 gpioset -c gpiochip0 -C 4g-cycle -t 500ms,0 141=1 2>&1 || log "pulse failed"
 
-for i in $(seq 1 40); do lsusb | grep -qi '1e0e:9001' && { log "module back after ${i}s"; break; }; sleep 1; done
+for i in $(seq 1 40); do lsusb | grep -qiE '1e0e:9[0-9]{3}' && { log "module back after ${i}s"; break; }; sleep 1; done
 
 log "starting data + gps units"
 systemctl start uconsole-4g-power 2>/dev/null

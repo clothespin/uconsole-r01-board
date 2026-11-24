@@ -1,5 +1,5 @@
 #!/bin/bash
-# Power the 4G module and bring up the whole stack (data + CLAT + GNSS).
+# Power the 4G module and bring up the whole stack (data + GNSS).
 #
 # The target is deliberately NOT enabled at boot: the module is off by default and
 # costs ~300 mA when it runs.  Start it for a session, stop it with r01-4g-off.

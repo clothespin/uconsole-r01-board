@@ -38,15 +38,14 @@ git
 
 # --- [units] ExecStart providers that provision.sh does not install --------------------------------------
 gpsd
-clatd
 
 # --- [helpers] interpreters the overlay's own scripts execute --------------------------------------------
 python
 
 # Not listed, deliberately:
-#   libqmi / qmi-utils  - the 4G data path calls qmicli; it is not in the provision set either. Kept out
-#                         of this list because no unit's ExecStart names it (scripts/4g-data.sh does), so
-#                         the automated check cannot see the gap; recorded in docs/GAPS.md (G3) instead.
+#   qmicli / nft / tayga / clatd - the 4G data path is RNDIS only (module personality 1e0e:9011): the
+#                         module runs PDP, NAT and DHCP itself, so qmicli, the 464XLAT CLAT and its
+#                         nftables rules are no longer called by anything here.
 #   kmscon              - /etc/kmscon/kmscon.conf ships but no unit enables kmscon and the package is not
 #                         installed; the config is inert until both change (docs/GAPS.md, G4).
 #   linux-firmware-broadcom - does not contain the three D4 files; the firmware/ directory does.

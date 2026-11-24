@@ -15,7 +15,7 @@ ExecStart=/usr/lib/uconsole-r01/4g-power.sh
 # the module still on USB and exits early ("modem already powered"), so the radio
 # is never cycled - which is exactly the trap that hides a wedged GNSS engine.
 ExecStop=-/usr/lib/uconsole-r01/4g-power.sh off
-TimeoutStartSec=90
+TimeoutStartSec=180
 # ExecStop sends AT+CPWROFF (8 s), then presses PWRKEY for 4.5 s and watches USB for
 # up to ~45 s, so 40 s was cutting it off mid-shutdown (failed with 'timeout' even
 # though the module did power down).

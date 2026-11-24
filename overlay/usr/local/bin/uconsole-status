@@ -24,7 +24,7 @@ warn() { printf '%s%s%s' "$y" "$1" "$n"; }
 dim() { printf '%s%s%s' "$d" "$1" "$n"; }
 
 HAVE_MODEM=0
-lsusb 2>/dev/null | grep -qi '1e0e:9001' && HAVE_MODEM=1
+lsusb 2>/dev/null | grep -qiE '1e0e:9[0-9]{3}' && HAVE_MODEM=1
 
 # --- header -------------------------------------------------------------------
 BAT=/sys/class/power_supply/axp20x-battery
@@ -87,20 +87,19 @@ fi
 printf '%-8s ' 4g
 if [ "$HAVE_MODEM" = 1 ]; then
 	id=$(lsusb | grep -i 1e0e | sed 's/.*ID //;s/ .*//')
-	ok "module $id"
-	if [ -r /run/uconsole-4g/address ]; then
-		# the data unit writes the bare address, no key
-		printf '  data %s\n' "$(head -1 /run/uconsole-4g/address)"
+	ok "module $id"; printf '\n'
+	# The data unit records the link in /run/uconsole-4g/status.  RNDIS means the
+	# module runs PDP, NAT and DHCP itself, so usb0 is the whole data path: there
+	# is no dialled interface and no CLAT to report, and the panel reads the file
+	# the unit wrote instead of probing a modem that may be wedged.
+	if [ -r /run/uconsole-4g/status ]; then
+		dev=$(sed -n 's/^device=//p' /run/uconsole-4g/status | head -1)
+		addr=$(sed -n 's/^address=//p' /run/uconsole-4g/status | head -1)
+		gw=$(sed -n 's/^gateway=//p' /run/uconsole-4g/status | head -1)
+		printf '%-8s   %s %s via %s\n' "" "${dev:-usb0}" "${addr:-no address}" "${gw:-no gateway}"
 	else
-		printf '  no data session\n'
-	fi
-	# Two data paths: QMI/wwan0 + CLAT on the factory firmware (1e0e:9001), or plain
-	# RNDIS IPv4 on usb0 with the ClockworkPi firmware (1e0e:9011).
-	if [ "$(cat /run/uconsole-4g/mode 2>/dev/null)" = rndis ]; then
-		printf '%-8s   usb0  %s\n' "" "$(ip -brief -4 addr show usb0 2>/dev/null | awk '{print $3}')"
-	else
-		printf '%-8s   wwan0 %s\n' "" "$(ip -brief -6 addr show wwan0 2>/dev/null | awk '{print $3}')"
-		printf '%-8s   clat  %s\n' "" "$(ip -brief -4 addr show clat 2>/dev/null | awk '{print $3}')"
+		printf '%-8s   ' ""
+		dim "no data link recorded"; printf '\n'
 	fi
 else
 	# "off" and "should be on but is not" are different problems; say which.

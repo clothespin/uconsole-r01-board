@@ -9,8 +9,8 @@ Re-run the check that produces G1–G3:
 ```
 scripts/check-execstart.sh --sysroot <provisioned rootfs with overlay applied>
 ```
-Last run (2026-11-23) against the lab's provisioned rootfs (`$HOME/projects/uconsole-r01-arch/export`, 199
-package dirs under `var/lib/pacman/local`): **4 gaps**, reproduced in full at the bottom.
+Last run (2026-11-23) against the lab's provisioned rootfs (`$HOME/projects/uconsole-r01-arch/export`, 208
+package dirs under `var/lib/pacman/local`): **2 gaps**, reproduced in full at the bottom.
 
 ## G1 — `devterm-r01-dispfd-daemon.service` runs a binary this repo may not ship
 
@@ -30,23 +30,26 @@ whatever the kernel's fb driver gives it), or the daemon's provenance is resolve
 redistributable form (a licence, or a user-supplied blob at install time). Until then, the honest
 status of an image built from this repo is "no dispfd daemon".
 
-## G2 — `gpsd` and `clatd` are needed, and are in neither `provision.sh` nor the provisioned rootfs
+## G2 — `gpsd` is needed, and is in neither `provision.sh` nor the provisioned rootfs
 
-Measured: `export/usr/bin/gpsd` and `export/usr/bin/clatd` → `ABSENT`; both packages appear in
-neither `provision/packages.lock` (199 packages) nor the install line in the lab's
-`scripts/provision.sh` (`pk -S --noconfirm --needed … iwd bluez bluez-utils openssh vim nano tmux
-which sudo alsa-utils alsa-ucm-conf usbutils e2fsprogs dosfstools terminus-font fbset less
-procps-ng iproute iputils wget curl base-devel git`).
+Measured: `export/usr/bin/gpsd` → `ABSENT`; the package appears in neither
+`provision/packages.lock` nor the install line in the lab's `scripts/provision.sh`
+(`pk -S --noconfirm --needed … iwd bluez bluez-utils openssh vim nano tmux which sudo
+alsa-utils alsa-ucm-conf usbutils e2fsprogs dosfstools terminus-font fbset less procps-ng
+iproute iputils wget curl base-devel git`).
 
-They were installed on the card out of band, by an installer script, and the overlay's units depend
-on them: `gpsd.service.d/10-uconsole-4g.conf` (`/usr/bin/gpsd`) and `clatd.service`
-(`/usr/bin/clatd`, plus `/usr/bin/python3` for `clat-setup.py`). Without them, an image built from
-this repo's inputs has a GNSS stack that cannot start and no IPv6 CLAT (so `r01-4g-on` brings up a
-link but not the NAT64 path).
+It was installed on the card out of band, by an installer script, and the overlay's
+`gpsd.service.d/10-uconsole-4g.conf` executes `/usr/bin/gpsd`. Without it, an image built
+from this repo's inputs has a GNSS stack that cannot start.
 
-`provision/packages.txt` lists both under `[units]` — that is the requirement as measured, and the
-gap is on the provisioning side (the lab script), plus a decision: `provision.sh`/`mkrootfs.sh` do
-not exist in this repo yet (they are the `provision` CI job's job, §5.2).
+`provision/packages.txt` lists gpsd under `[units]` — that is the requirement as measured,
+and the gap is on the provisioning side (the lab script), plus a decision:
+`provision.sh`/`mkrootfs.sh` do not exist in this repo yet (they are the `provision` CI
+job's job, §5.2).
+
+`clatd` was the other half of this entry until the data path became RNDIS-only: with the
+module running PDP and NAT itself there is no 464XLAT CLAT, so `clatd.service`,
+`clat-setup.py` and `clat-preclean.sh` are gone and nothing needs the package.
 
 ## G3 — `ssh-watch.service` ships, its script `ssh-watch.sh` does not
 
@@ -62,16 +65,16 @@ device actually runs, and `diag/` is authoritative) or drop the unit. Not done h
 would make the overlay differ from the captured `rootfs/` this repo's test compares against, and
 that disagreement is a decision, not an edit.
 
-## G4 — `qmicli` is needed by the 4G data path and no unit's `ExecStart` names it
+## G4 — closed: `qmicli` is no longer needed, the data path is RNDIS
 
-`overlay/usr/lib/uconsole-r01/4g-data.sh` and `4g-watchdog.sh` call `qmicli` (package `libqmi`).
-The automated check is blind to it by construction: it reads `Exec*=` lines, and these are shell
-helpers, not `ExecStart` binaries. The lab's provisioned rootfs has no `qmicli`
-(`export/usr/bin/qmicli` → `ABSENT`), so the same out-of-band install as G2 covers it.
+This entry recorded that `overlay/usr/lib/uconsole-r01/4g-data.sh` and `4g-watchdog.sh` called
+`qmicli` (package `libqmi`), invisible to the `ExecStart`-shaped check, and that the provisioned
+rootfs had none (`export/usr/bin/qmicli` → `ABSENT`).
 
-Recorded rather than "fixed" because adding `libqmi` to `packages.txt` would silence a check that
-cannot see it anyway — the honest statement is that the check's coverage is `ExecStart`-shaped and
-this gap lives just outside it.
+The module now runs ClockworkPi's RNDIS firmware (1e0e:9011), which does PDP, NAT and dual-stack
+DHCP itself, so the QMI path and the 464XLAT CLAT that covered the factory firmware's IPv6-only PDP
+were removed from this repo: nothing calls `qmicli`, `clatd`, `tayga` or `nft` any more. The gap the
+check could not see no longer exists.
 
 ## G5 — `packages.lock` has no generator script
 
@@ -116,13 +119,6 @@ becomes load-bearing the moment G2 is fixed.
 ```
 UNIT                                         PATH                               PROVIDED-BY
 ----                                         ----                               -----------
-etc/systemd/system/clatd.service             /usr/lib/uconsole-r01/clat-preclean.sh overlay
-etc/systemd/system/clatd.service             /usr/bin/python3                   package python
-etc/systemd/system/clatd.service             /usr/lib/uconsole-r01/clat-setup.py overlay
-etc/systemd/system/clatd.service             /bin/sh                            package bash (base, in packages.lock)
-etc/systemd/system/clatd.service             /usr/bin/clatd                     NOT PROVIDED
-etc/systemd/system/clatd.service             /usr/lib/uconsole-r01/clat-preclean.sh overlay
-etc/systemd/system/devterm-r01-dispfd-daemon.service /usr/local/bin/r01-dispfd-daemon.elf unowned file in sysroot (/usr/local/bin/r01-dispfd-daemon.elf)
 etc/systemd/system/gnss-boot-watch.service   /bin/sh                            package bash (base, in packages.lock)
 etc/systemd/system/gnss-boot-watch.service   /usr/bin/python3                   package python
 etc/systemd/system/gnss-boot-watch.service   /usr/lib/uconsole-r01/gnss-port-scan.py overlay
@@ -150,5 +146,5 @@ etc/systemd/system/uconsole-link-dns.service /usr/lib/uconsole-r01/link-dns.sh  
 etc/systemd/system/uconsole-map-cache.service /usr/bin/r01-map                   overlay
 etc/systemd/system/uconsole-wifi-power.service /usr/lib/uconsole-r01/wifi-power.sh overlay
 
-check-execstart: 4 gap(s)
+check-execstart: 2 gap(s)
 ```

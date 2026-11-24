@@ -28,11 +28,6 @@ ACTION=="add|change", SUBSYSTEM=="tty", ENV{ID_VENDOR_ID}=="1e0e", ENV{ID_USB_IN
 # appears: plug it in and /var/log/gnss-accept.log says whether it works.
 ACTION=="add", SUBSYSTEM=="tty", KERNEL=="ttyACM[0-9]*", TAG+="systemd", ENV{SYSTEMD_WANTS}+="uconsole-gnss-accept.service"
 
-# The QMI function's character device moves between cdc-wdm0 and cdc-wdm1 when a
-# stale node is still around; name it by driver instead.  (wwan0 cannot be named
-# by MAC - qmi_wwan raw-ip netdevs have none - so it keeps the driver's default.)
-ACTION=="add|change", SUBSYSTEM=="usbmisc", DRIVERS=="qmi_wwan", SYMLINK+="uconsole-qmi"
-
 # USB GNSS receivers.  The rule above only catches ttyACM; most cheap receivers
 # hang off a USB-serial bridge and appear as ttyUSB, so a receiver plugged in that
 # way would never be graded.  These are the two chip IDs that cover nearly all of

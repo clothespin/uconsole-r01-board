@@ -32,7 +32,7 @@ for arg in "$@"; do
 done
 
 log() { echo "cycle: $*"; }
-usb_up() { lsusb 2>/dev/null | grep -qi '1e0e:900'; }
+usb_up() { lsusb 2>/dev/null | grep -qiE '1e0e:9[0-9]{3}'; }
 wait_usb() { # wait_usb <want 1|0> <seconds>
     local want=$1 i
     for i in $(seq 1 "$2"); do
@@ -113,7 +113,7 @@ PY
 }
 
 log "=== before ==="
-log "modules: $(lsmod | awk '/^option|^qmi_wwan/{print $1}' | tr '\n' ' ')"
+log "modules: $(lsmod | awk '/^option/{print $1}' | tr '\n' ' ')"
 log "usb: $(lsusb | grep -i 1e0e || echo none)"
 if [ "$GPS_FIRST" = 1 ]; then
     log "CGPS? -> $(at /dev/ttyUSB-at 'AT+CGPS?' 3)"
@@ -123,7 +123,7 @@ if [ "$GPS_FIRST" = 1 ]; then
 fi
 
 log "=== keeping the modem's consumers out of the way ==="
-systemctl stop uconsole-4g-data clatd gpsd 2>/dev/null
+systemctl stop uconsole-4g-data gpsd 2>/dev/null
 systemctl stop uconsole-4g-power 2>/dev/null   # releases PE13
 sleep 1
 

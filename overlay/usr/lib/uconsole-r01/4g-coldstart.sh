@@ -18,7 +18,7 @@ SAMPLE=90
 
 log() { echo "$(date +%H:%M:%S) $*"; }
 AT() { /usr/lib/uconsole-r01/at.sh "$@"; }
-usb() { lsusb 2>/dev/null | grep -ci '1e0e:900'; }
+usb() { lsusb 2>/dev/null | grep -ciE '1e0e:9[0-9]{3}'; }
 
 # Consumers are stopped below and must come back even if this script is killed
 # or exits early; leaving them down is what happened on 2026-11-22 02:41 when a
@@ -29,7 +29,6 @@ restore_consumers() {
     systemctl start uconsole-4g-power 2>/dev/null
     systemctl start uconsole-4g-data 2>/dev/null
     systemctl start uconsole-4g-gps 2>/dev/null
-    systemctl start clatd 2>/dev/null
     systemctl start uconsole-link-dns.timer 2>/dev/null
     systemctl start gpsd 2>/dev/null
     systemctl start uconsole-gnss-watch 2>/dev/null
@@ -37,7 +36,7 @@ restore_consumers() {
 trap restore_consumers EXIT INT TERM
 
 log "stopping consumers"
-systemctl stop uconsole-gnss-watch uconsole-4g-gps gpsd clatd uconsole-4g-data 2>/dev/null
+systemctl stop uconsole-gnss-watch uconsole-4g-gps gpsd uconsole-4g-data 2>/dev/null
 
 log "releasing POWER_MCU (line 141)"
 systemctl stop uconsole-4g-power 2>/dev/null

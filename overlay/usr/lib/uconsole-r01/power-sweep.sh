@@ -66,7 +66,7 @@ ip link set wlan0 down
 phase wifi-off 60
 
 # 5. modem powered off (PE13 low) and its services stopped
-systemctl stop uconsole-4g-data.service clatd.service uconsole-4g-gps.service 2>/dev/null
+systemctl stop uconsole-4g-data.service uconsole-4g-gps.service 2>/dev/null
 gpioset -c gpiochip0 -C 4g-power -z 141=0 2>/dev/null
 phase modem-off 60
 lsusb 2>/dev/null | grep -c 1e0e | sed "s/^/modem devices after power-off: /" | tee -a "$LOG" >&2

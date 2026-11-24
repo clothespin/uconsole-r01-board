@@ -112,7 +112,12 @@ PY
     # (polarity table in the header; the module leaves USB 19-24 s later).
     for attempt in 1 2; do
         for i in $(seq 1 12); do
-            lsusb -d 1e0e: >/dev/null 2>&1 || { log "module powered down (gone from USB after ${i}s)"; exit 0; }
+            if ! lsusb -d 1e0e: >/dev/null 2>&1; then
+                log "module powered down (gone from USB after ${i}s); letting the shutdown finish"
+                date +%s > /run/uconsole-4g/powered-off-at 2>/dev/null || true
+                sleep 10
+                exit 0
+            fi
             sleep 1
         done
         [ "$attempt" = 1 ] || break
@@ -140,7 +145,7 @@ esac
 # leaves the modem powered and the PE13 daemon still holding line 141, so a second
 # pulse would fail with EBUSY and drag uconsole-4g-data down with it.  Powering a
 # SIM7600 that is already running only risks clipping a live data call.
-if lsusb | grep -qi '1e0e:900[0-9]'; then
+if lsusb | grep -qiE '1e0e:9[0-9]{3}'; then
     log "modem already powered: $(lsusb | grep -i 1e0e)"
     exit 0
 fi
@@ -154,6 +159,17 @@ u=/sys/bus/platform/drivers/dw-apb-uart/2500000.serial
 # (manual 3.2.1 asks for 2.5 s) and retry once if it does not enumerate.
 # EBUSY means something else still holds the line - clear it, because gpioset
 # exits non-zero without pressing at all.
+# A press that lands while the module is still shutting down is ignored, so wait out
+# the tail of a recent power-off before pressing.
+if [ -r /run/uconsole-4g/powered-off-at ]; then
+    off_at=$(cat /run/uconsole-4g/powered-off-at 2>/dev/null || echo 0)
+    age=$(( $(date +%s) - off_at ))
+    if [ "$age" -lt 15 ]; then
+        log "recent power-off (${age}s ago): waiting $((15 - age))s before pressing"
+        sleep $((15 - age))
+    fi
+fi
+
 # The order matters: press the key first, give the module a moment to wake (RESET
 # while it is still off would be ignored), then pulse RESET.
 press_key 3000
@@ -170,7 +186,7 @@ log "PB9 pulsed (RESET_MCU)"
 ENUM_WAIT=${ENUM_WAIT:-60}
 for attempt in 1 2; do
     for _ in $(seq 1 "$ENUM_WAIT"); do
-        if lsusb | grep -qi '1e0e:9001'; then
+        if lsusb | grep -qiE '1e0e:9[0-9]{3}'; then
             log "modem present: $(lsusb | grep -i 1e0e)"
             exit 0
         fi

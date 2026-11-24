@@ -1,5 +1,5 @@
 [Unit]
-Description=uConsole 4G modem stack (SIM7600: power, data, CLAT, GNSS)
+Description=uConsole 4G modem stack (SIM7600: power, data, GNSS)
 Documentation=file:///etc/uconsole-r01/4g.md
 # One switch for the whole extension.  The stack is OFF by default: every unit
 # below is disabled at boot, and this target is not enabled either.  When the
@@ -13,7 +13,6 @@ Documentation=file:///etc/uconsole-r01/4g.md
 # while the module is running - it would just key it).
 Wants=uconsole-4g-power.service
 Wants=uconsole-4g-data.service
-Wants=clatd.service
 Wants=uconsole-4g-gps.service
 Wants=gpsd.socket
 # Diagnostics and repair: only meaningful while the modem is up, so they belong to

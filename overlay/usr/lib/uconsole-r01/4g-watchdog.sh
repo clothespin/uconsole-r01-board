@@ -1,17 +1,18 @@
 #!/bin/sh
-# Keep the cellular link alive: redial when the QMI session or the CLAT goes away.
+# Keep the RNDIS data link alive: restart the data unit when usb0 stops working.
 #
 # Run by uconsole-4g-watchdog.timer every minute.  Each branch logs why it acted,
 # so `journalctl -t 4g-watchdog` is a record of every recovery it performed.
 #
-#   no modem on USB        -> power-cycle the module (PWRKEY/RESET) and redial
-#   packet service down    -> radio off? then redial
-#   no IPv6 on wwan0       -> redial (the PDP context died)
-#   no IPv6 default route  -> redial
-#   no IPv6 reachability   -> radio off? redial (a stale QMI session still says
-#                             'connected' but carries nothing)
-#   clatd not running      -> restart just clatd
-#   clat dev missing       -> restart just clatd
+#   no modem on USB            -> cycle the module (PWRKEY/RESET) and re-run data
+#   radio left off (CFUN=0)    -> turn it back on (AT, under the AT lock)
+#   usb0 absent / no IPv4 lease-> restart the data unit
+#   no IPv4 default route      -> restart the data unit
+#   no IPv4 reachability       -> restart the data unit
+#
+# The link is RNDIS only (module personality 1e0e:9011): the module runs its own
+# PDP, NAT and dual-stack DHCP/RA, so there is no QMI session, no wwan0 and no
+# CLAT to babysit.  What is left to check is the Linux side of usb0.
 #
 # A restart is skipped if the previous one was less than MIN_INTERVAL ago, so a
 # genuinely broken network cannot turn into a restart loop every minute.
@@ -19,13 +20,19 @@ set -u
 
 MIN_INTERVAL=180
 STAMP=/run/uconsole-4g-watchdog.last
-DEV=/dev/uconsole-qmi          # udev: 70-uconsole-4g.rules (the cdc-wdm index moves)
-USBPID=$(lsusb 2>/dev/null | awk '{for (i=1;i<=NF;i++) if ($i ~ /^1e0e:/) {print $i; exit}}')
-PROBE=2001:4860:4860::8888      # Google DNS64: reachable only with a live PDP
+STATUS=/run/uconsole-4g/status
+DEV=usb0
+PROBE=8.8.8.8                  # only used when the module's gateway is unknown
 AT_PORT=$(/usr/bin/python3 /usr/lib/uconsole-r01/portfind.py --at 2>/dev/null)
 [ -n "$AT_PORT" ] || AT_PORT=/dev/ttyUSB-at   # udev name, may be stale
 
 log() { logger -t 4g-watchdog -- "$*"; }
+
+# The module's own gateway for this link; empty if no status file or no route.
+gateway() {
+	[ -r "$STATUS" ] || return 0
+	sed -n 's/^gateway=//p' "$STATUS" | grep -vx none | head -1
+}
 
 recent() {
 	[ -f "$STAMP" ] || return 1
@@ -86,19 +93,19 @@ PY
 	sleep 10
 }
 
-redial() {
+restart_data() {
 	if recent; then
-		log "skip redial: last action $(( $(date +%s) - $(cat "$STAMP") ))s ago ($*)"
+		log "skip restart: last action $(( $(date +%s) - $(cat "$STAMP") ))s ago ($*)"
 		return 0
 	fi
 	stamp
-	log "redialling: $*"
+	log "restarting uconsole-4g-data: $*"
 	systemctl restart uconsole-4g-data.service
 	sleep 15
 	return 0
 }
 
-if ! lsusb | grep -q 1e0e:9001; then
+if ! lsusb | grep -qiE '1e0e:9[0-9]{3}'; then
 	if recent; then
 		exit 0
 	fi
@@ -111,12 +118,12 @@ if ! lsusb | grep -q 1e0e:9001; then
 fi
 
 # The radio can be left off (AT+CFUN=0) by any tool that touched the modem; while
-# it is off nothing below can work, so fix that first.
+# it is off no lease and no packet can arrive, so fix that first.
 if [ "$(radio_state)" = "0" ]; then
 	radio_on
 fi
 
-# A dial in progress must not be trampled by another restart.
+# A start in progress must not be trampled by a restart.
 case "$(systemctl is-active uconsole-4g-data 2>/dev/null)" in
 activating)
 	log "data service is still activating - leaving it alone"
@@ -124,57 +131,26 @@ activating)
 	;;
 esac
 
-if [ -c "$DEV" ]; then
-	status=$(timeout 20 qmicli -d "$DEV" -p --wds-get-packet-service-status 2>&1 || true)
-	case "$status" in
-	*"Connection status: 'connected'"*) ;;
-	*)
-		redial "packet service: $(echo "$status" | tr '\n' ' ' | cut -c1-120)"
-		;;
-	esac
-else
-	redial "no $DEV"
-fi
-
-# RNDIS firmware: IPv4 over usb0 from the module's own NAT, no wwan0 to test.
-if [ "$USBPID" = "1e0e:9011" ]; then
-	if [ -z "$(ip -4 -brief addr show dev usb0 scope global 2>/dev/null)" ]; then
-		redial "no IPv4 address on usb0"
-	fi
-	if ! ping -4 -c1 -W3 -I usb0 8.8.8.8 2>&1 | grep -q " 0% packet loss"; then
-		redial "no IPv4 reachability via usb0"
-	fi
+if [ ! -d "/sys/class/net/$DEV" ]; then
+	restart_data "no $DEV"
 	exit 0
 fi
 
-if [ -z "$(ip -6 -brief addr show dev wwan0 scope global 2>/dev/null)" ]; then
-	redial "no global IPv6 address on wwan0"
+if [ -z "$(ip -4 -brief addr show dev "$DEV" scope global 2>/dev/null)" ]; then
+	restart_data "no IPv4 address on $DEV (no DHCP lease from the module)"
+	exit 0
 fi
 
-if ! ip -6 route show default dev wwan0 2>/dev/null | grep -q default; then
-	redial "no IPv6 default route via wwan0"
+if ! ip -4 route show default dev "$DEV" 2>/dev/null | grep -q default; then
+	restart_data "no IPv4 default route via $DEV"
+	exit 0
 fi
 
-# Liveness: a QMI session can claim 'connected' while the radio is off
-# (AT+CFUN=0) and nothing is carried.  One ICMPv6 packet a minute costs nothing.
-if ! ping -6 -c1 -W3 -I wwan0 "$PROBE" 2>&1 | grep -q " 0% packet loss"; then
-	redial "no IPv6 reachability via wwan0"
-fi
-
-if ! systemctl is-active --quiet clatd; then
-	if recent; then
-		log "skip clatd restart: last action <${MIN_INTERVAL}s ago"
-	else
-		stamp
-		log "clatd not running - restarting it"
-		systemctl restart clatd.service
-	fi
-elif [ ! -e /sys/class/net/clat ]; then
-	if recent; then
-		log "skip clatd restart: last action <${MIN_INTERVAL}s ago"
-	else
-		stamp
-		log "clat device missing - restarting clatd"
-		systemctl restart clatd.service
-	fi
+# Liveness: the lease can survive a module that has stopped forwarding.  Two
+# pings a minute to the module's own gateway cost nothing; 8.8.8.8 is only the
+# fallback when the status file cannot name the gateway.
+probe=$(gateway)
+probe=${probe:-$PROBE}
+if ! ping -4 -c2 -W2 -I "$DEV" "$probe" >/dev/null 2>&1; then
+	restart_data "no IPv4 reachability via $DEV (ping $probe)"
 fi

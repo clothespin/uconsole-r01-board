@@ -1,21 +1,29 @@
 #!/bin/bash
-# One-screen view of the cellular stack: units, module, link, CLAT, GNSS.
+# One-screen view of the cellular stack: units, module, link, GNSS.
+#
+# The link is RNDIS only (module personality 1e0e:9011): the module runs PDP, NAT
+# and DHCP itself, so there is no dialled interface and no CLAT to report - usb0
+# is the whole data path.  The recorded state lives in /run/uconsole-4g/status.
 set -u
 printf '%-28s %s\n' "uconsole-4g-power" "$(systemctl is-active uconsole-4g-power)"
 printf '%-28s %s\n' "uconsole-4g-data" "$(systemctl is-active uconsole-4g-data)"
-printf '%-28s %s\n' "clatd" "$(systemctl is-active clatd)"
 printf '%-28s %s\n' "uconsole-4g-gps" "$(systemctl is-active uconsole-4g-gps)"
 printf '%-28s %s\n' "gpsd" "$(systemctl is-active gpsd)"
 
-if lsusb | grep -qi '1e0e:'; then
+if lsusb | grep -qiE '1e0e:9[0-9]{3}'; then
     printf '%-28s %s\n' "module" "$(lsusb | grep -i 1e0e | sed 's/.*ID /ID /')"
 else
     printf '%-28s %s\n' "module" "absent (run: sudo r01-4g-on)"
 fi
 
-printf '%-28s %s\n' "wwan0" "$(ip -brief addr show wwan0 2>/dev/null | awk '{$1="";print}' | xargs || echo absent)"
-printf '%-28s %s\n' "clat" "$(ip -brief -4 addr show clat 2>/dev/null | awk '{$1="";print}' | xargs || echo absent)"
-printf '%-28s %s\n' "cellular v4" "$(curl -4 -s -m 6 --interface clat -o /dev/null -w '%{http_code}' https://example.com 2>/dev/null || echo -)"
+if [ -r /run/uconsole-4g/status ]; then
+    sed 's/^/    /' /run/uconsole-4g/status
+else
+    printf '%-28s %s\n' "status" "no link recorded (/run/uconsole-4g/status absent)"
+fi
+printf '%-28s %s\n' "usb0" "$(ip -brief -4 addr show usb0 2>/dev/null | awk '{$1="";print}' | xargs || echo absent)"
+printf '%-28s %s\n' "cellular v4" "$(curl -4 -s -m 8 --interface usb0 -o /dev/null -w '%{http_code}' https://example.com 2>/dev/null || echo -)"
+printf '%-28s %s\n' "cellular v6" "$(curl -6 -s -m 8 --interface usb0 -o /dev/null -w '%{http_code}' https://example.com 2>/dev/null || echo -)"
 
 if command -v r01-gnss-status >/dev/null 2>&1; then
     r01-gnss-status --short 2>/dev/null | head -3
