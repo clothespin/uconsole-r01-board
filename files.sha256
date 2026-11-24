@@ -15,7 +15,6 @@ beb0393d88efa7782cbf124096a9148076d38f14598c05a44d99a59db2f7d03e 206 644 overlay
 85bcb5af29ba8242eb344581dc5bd52d40d48348edb364f1b6124ec35e19c5c1 323 644 overlay/etc/systemd/network/90-usb0.network
 b9d6edb7c509f7a1c34b723091481c70de78906d387625bdd53ff5dde6ea3d3c 381 644 overlay/etc/systemd/network/README-examples.txt
 526bc6a2ce6f9286eecea48b1fc6e5e6568baef9694c2695f79601de255aea74 38 0777 overlay/etc/systemd/system/autovt@.service
-526bc6a2ce6f9286eecea48b1fc6e5e6568baef9694c2695f79601de255aea74 38 0777 overlay/etc/systemd/system/getty.target.wants/getty@tty1.service
 c0a16d6a0ded504285ff0516b94c1f2ccb3fe5a1174f162c8b988b42cbbb1198 645 644 overlay/etc/systemd/system/gnss-boot-watch.service
 a6b94555567893d46ba5ddd14862d293f71df80409dfccc2ec1349db995c14eb 352 644 overlay/etc/systemd/system/gnss-health.service
 8c54f21c7fdfd58048e0608dabee0e7afcea4c850679c2cf34283f9033e3885c 321 644 overlay/etc/systemd/system/gnss-health.timer
@@ -25,7 +24,7 @@ ce333bfeffed3a14fce7cbc2a595ee61e5043faf12c321a74cd320ad580de54d 202 644 overlay
 c5e81ddf8103582c2978958c2658d8859bf3d117f48b225574e11f759e5aa053 46 0777 overlay/etc/systemd/system/sockets.target.wants/systemd-userdbd.socket
 45d1a39d5c8dec96507b38e54add00354ec3c610b815a9007b7a9e88d98f3dfe 392 644 overlay/etc/systemd/system/ssh-watch.service
 3e84ae556450a51c4814bfe679fcc9c1535c2bb988c08c7e20a261a20e253545 1625 644 overlay/etc/systemd/system/uconsole-4g-data.service
-9277313feaecc9c782dd3f09b3e78f6ed28e01c8cecb71a8e9aa55ba8cc6ef92 539 644 overlay/etc/systemd/system/uconsole-4g-gps.service
+0ea48bd240b18517a4b85c52293daf5e8b494327085069c92f2433f2aac24cb6 888 644 overlay/etc/systemd/system/uconsole-4g-gps.service
 22fce6416d039af8bc42921c83cca31e7d80a9cc44d0819c911cac898635b8b2 1862 644 overlay/etc/systemd/system/uconsole-4g-power.service
 042e1acdc3cba251c54ec772541bc957c5e2096be0dde4ddd7ad7e5ff8fb4074 555 644 overlay/etc/systemd/system/uconsole-4g-watchdog.service
 08860ce79a6b28b3b99c21804de4019e9ded5780f3a3f2307088313b63d7c748 249 644 overlay/etc/systemd/system/uconsole-4g-watchdog.timer
@@ -61,7 +60,7 @@ ce294f383d4e19c75e4e375c628f70df3d84bdc9ea6776b4b9a286d19c1981ed 19684 755 overl
 2a8d6dd6492d4240a028bb2c95e5df9e6c6ddcace05097e798f4ae341d6473fb 2958 755 overlay/usr/lib/systemd/system-sleep/50-wifi-reset.sh
 71c4f06ca1f637ba08e29d0df25ae437e121d421dcf8e4051998371b5c82d248 2858 755 overlay/usr/lib/uconsole-r01/4g-coldstart.sh
 a86b402123096016fed1f665fad93b047968bd5e5d994646c220791e3c16feba 5845 755 overlay/usr/lib/uconsole-r01/4g-cycle.sh
-7cbea7e40f373a68d558d97d3c7913687860cb5f68233d4c7d35f0c88893a899 2880 755 overlay/usr/lib/uconsole-r01/4g-data.sh
+8c7df4eb54c048ebfa748204db2f27471c3daf9a354a359f6d9c088842819703 3218 755 overlay/usr/lib/uconsole-r01/4g-data.sh
 1f37a31080c66853e5b696deb405f2288ce47fdb7c9e1740ad82c0cff6baa87c 2589 755 overlay/usr/lib/uconsole-r01/4g-gnss-reset.sh
 2c13de7096c8b2aaf2db767f594d46e4dab76720de119cf3c908bdd3801ec798 8555 755 overlay/usr/lib/uconsole-r01/4g-gps-enable.py
 080820588c16a0725bb43344958dc1aaa605e739cddb7f447a40d7bd822c0f85 3945 755 overlay/usr/lib/uconsole-r01/4g-gps-recover.py
@@ -84,7 +83,7 @@ ce3ff532daf51d09c7a3720b2332568c69133df93afa69a405b994b761f5e7b3 5257 755 overla
 044581304d987c03dea1a1d8ce32c06c386d40cf14f3c56e8608578a5701f963 5671 755 overlay/usr/lib/uconsole-r01/gnss-watch.py
 789f40777dc777901f96929afe67b88f816707e5fdc2a2d0a25bddada1b607de 3841 755 overlay/usr/lib/uconsole-r01/gnss-watch.sh
 5bdc6bb1261c0b9fc0e78e6211e4d476ae7e355fa1ba6254530060a0cb7031e6 1449 755 overlay/usr/lib/uconsole-r01/gps-usb-scan.sh
-6318f75d6677d807a1e827f76721c21a85f3a0c66dd8a993681f5138b5908ab5 2858 755 overlay/usr/lib/uconsole-r01/gpsd-device.sh
+e3867bcc2546926969ee24338f775ab3c2c43eb02f006c12361f20bf0434977a 3206 755 overlay/usr/lib/uconsole-r01/gpsd-device.sh
 127e0dbf62a3c4c61fc7f31b2eefd2b68e5ea98f6d10dcb27500abb4de16c8be 1296 755 overlay/usr/lib/uconsole-r01/link-dns.sh
 24f79357f9ea50659cc004147aa14c5267e8e66211d6a72d9b9da03625e741f1 4235 755 overlay/usr/lib/uconsole-r01/portfind.py
 90942422ad25482beeba678cdace3a5b5b9fe7d364be606d8dbbe69dd30b5469 2968 755 overlay/usr/lib/uconsole-r01/power-sweep.sh

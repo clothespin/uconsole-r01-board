@@ -23,6 +23,11 @@ if [ -r "$override_file" ]; then
     # -c test is not enough - that mistake pointed gpsd at a pty on 2026-11-22.
     case "$override" in
         /dev/pts/*|/dev/tty[0-9]*|/dev/console|/dev/tty) override="" ;;
+        # Never accept an enumeration-order name, not even from an override file: the
+        # point of the udev names is that ttyUSB<n> is a bus position.  A stale
+        # /dev/ttyUSB1 left by an experiment made gpsd hold that port and report
+        # 'stat(/dev/ttyUSB1) failed' on 2026-11-24.
+        /dev/ttyUSB*|/dev/ttyS*) override="" ;;
     esac
     if [ -n "${override:-}" ] && [ -c "$override" ] && [ -r "$override" ]; then
         echo "$override"
