@@ -14,7 +14,12 @@ ExecStart=/usr/lib/uconsole-r01/4g-power.sh
 # Without this, `systemctl restart` only kills the gpioset daemon: ExecStart sees
 # the module still on USB and exits early ("modem already powered"), so the radio
 # is never cycled - which is exactly the trap that hides a wedged GNSS engine.
-ExecStop=-/usr/lib/uconsole-r01/4g-power.sh off
+# Release behaviour: stopping the unit powers the module down (the operator asked for
+# "off" to mean off).  Bench work needs the opposite - a power cycle in a test has to
+# start from a module that is still enumerable, and ExecStop racing the test is what
+# made cycling unreliable on 2026-11-24.  Touch /run/uconsole-4g/keep-powered to make
+# stop leave the radio alone.
+ExecStop=-/bin/sh -c '[ -e /run/uconsole-4g/keep-powered ] || exec /usr/lib/uconsole-r01/4g-power.sh off'
 TimeoutStartSec=180
 # ExecStop sends AT+CPWROFF (8 s), then presses PWRKEY for 4.5 s and watches USB for
 # up to ~45 s, so 40 s was cutting it off mid-shutdown (failed with 'timeout' even
