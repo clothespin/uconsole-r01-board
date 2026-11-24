@@ -14,7 +14,7 @@ a00ddc3cb7740ca0b6c73c5e30a85e8540924c37ff1336b1032acf019771682b 802 0440 overla
 beb0393d88efa7782cbf124096a9148076d38f14598c05a44d99a59db2f7d03e 206 644 overlay/etc/systemd/network/80-wlan.network
 85bcb5af29ba8242eb344581dc5bd52d40d48348edb364f1b6124ec35e19c5c1 323 644 overlay/etc/systemd/network/90-usb0.network
 b9d6edb7c509f7a1c34b723091481c70de78906d387625bdd53ff5dde6ea3d3c 381 644 overlay/etc/systemd/network/README-examples.txt
-a511c3e9b8c7b0973fb82ba36075d84641b76702f123880625b0763586b0ddf1 917 644 overlay/etc/systemd/system.conf.d/10-watchdog.conf
+c8cdba8719ae17ab8f41afdd5bf842d131b4ed1d59071c9b20702ca43fc8c294 1073 644 overlay/etc/systemd/system.conf.d/10-watchdog.conf
 526bc6a2ce6f9286eecea48b1fc6e5e6568baef9694c2695f79601de255aea74 38 0777 overlay/etc/systemd/system/autovt@.service
 c0a16d6a0ded504285ff0516b94c1f2ccb3fe5a1174f162c8b988b42cbbb1198 645 644 overlay/etc/systemd/system/gnss-boot-watch.service
 a6b94555567893d46ba5ddd14862d293f71df80409dfccc2ec1349db995c14eb 352 644 overlay/etc/systemd/system/gnss-health.service
