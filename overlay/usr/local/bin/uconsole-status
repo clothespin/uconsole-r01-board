@@ -94,8 +94,14 @@ if [ "$HAVE_MODEM" = 1 ]; then
 	else
 		printf '  no data session\n'
 	fi
-	printf '%-8s   wwan0 %s\n' "" "$(ip -brief -6 addr show wwan0 2>/dev/null | awk '{print $3}')"
-	printf '%-8s   clat  %s\n' "" "$(ip -brief -4 addr show clat 2>/dev/null | awk '{print $3}')"
+	# Two data paths: QMI/wwan0 + CLAT on the factory firmware (1e0e:9001), or plain
+	# RNDIS IPv4 on usb0 with the ClockworkPi firmware (1e0e:9011).
+	if [ "$(cat /run/uconsole-4g/mode 2>/dev/null)" = rndis ]; then
+		printf '%-8s   usb0  %s\n' "" "$(ip -brief -4 addr show usb0 2>/dev/null | awk '{print $3}')"
+	else
+		printf '%-8s   wwan0 %s\n' "" "$(ip -brief -6 addr show wwan0 2>/dev/null | awk '{print $3}')"
+		printf '%-8s   clat  %s\n' "" "$(ip -brief -4 addr show clat 2>/dev/null | awk '{print $3}')"
+	fi
 else
 	# "off" and "should be on but is not" are different problems; say which.
 	tgt=$(systemctl is-enabled uconsole-4g.target 2>/dev/null)

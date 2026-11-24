@@ -28,6 +28,43 @@ mkdir -p "$STATE"
 
 log() { printf '4g-data: %s\n' "$*"; }
 
+# Which USB personality the module is in decides the whole data path:
+#   1e0e:9001  AT/serial (factory)  -> QMI call on wwan0, plus a 464XLAT CLAT for
+#                                     IPv4, because the PDP is IPv6-only
+#   1e0e:9011  RNDIS (cpi firmware) -> usb0, DHCP from the module, which NATs IPv4
+#                                     itself; no QMI, nothing to dial, no CLAT
+usb_product() {
+    lsusb 2>/dev/null | awk '{for (i = 1; i <= NF; i++) if ($i ~ /^1e0e:/) {print $i; exit}}'
+}
+
+start_rndis() {
+    local i addr
+    for i in $(seq 1 60); do
+        [ -d /sys/class/net/usb0 ] && break
+        sleep 1
+    done
+    if [ ! -d /sys/class/net/usb0 ]; then
+        log "module is in RNDIS mode but usb0 never appeared"
+        return 1
+    fi
+    ip link set usb0 up || true
+    for i in $(seq 1 45); do
+        addr=$(ip -4 -brief addr show dev usb0 scope global 2>/dev/null | awk '{print $3; exit}')
+        [ -n "$addr" ] && break
+        command -v networkctl >/dev/null 2>&1 && networkctl reconfigure usb0 >/dev/null 2>&1 || true
+        sleep 2
+    done
+    if [ -z "${addr:-}" ]; then
+        log "usb0 has no IPv4 address after 90 s"
+        return 1
+    fi
+    printf '%s\n' rndis > "$STATE/mode"
+    printf '%s\n' "${addr%/*}" > "$STATE/address"
+    rm -f "$STATE/stopped"
+    log "RNDIS data path up: usb0 ${addr} (module NAT; no QMI, no CLAT)"
+    ip -brief addr show dev usb0
+}
+
 wait_for_modem() {
     local i
     for i in $(seq 1 60); do
@@ -107,6 +144,12 @@ read_settings() {
 }
 
 start() {
+    # RNDIS firmware states: nothing to dial, the module runs the NAT.
+    if [ "$(usb_product)" = "1e0e:9011" ]; then
+        start_rndis
+        return
+    fi
+    printf '%s\n' qmi > "$STATE/mode"
     wait_for_modem
 
     ip link set "$NET" down || true
@@ -174,6 +217,12 @@ start() {
 }
 
 stop() {
+    if [ "$(cat "$STATE/mode" 2>/dev/null)" = rndis ]; then
+        rm -f "$STATE/address"
+        : > "$STATE/stopped"
+        log "RNDIS data path stopped (module keeps its own NAT; usb0 left up)"
+        return 0
+    fi
     local cid=""
     [ -s "$CID" ] && cid=$(cat "$CID")
 
@@ -197,6 +246,7 @@ stop() {
 }
 
 status() {
+    echo "mode:     $(cat "$STATE/mode" 2>/dev/null || echo none)"
     echo "cid:      $(cat "$CID" 2>/dev/null || echo none)"
     echo "address:  $(cat "$STATE/address" 2>/dev/null || echo none)"
     echo "gateway:  $(cat "$STATE/gateway" 2>/dev/null || echo none)"

@@ -13,9 +13,10 @@ eb8d71b55d0172fe5ed03f62cd88d3cc21b4f071ff8ffb3e636188cebdd660fe 179 644 overlay
 1c575c48c73acb7c737cf6392067edf340dc3f0cc6f865bb38002c9e8f2e02cd 424 644 overlay/etc/profile.d/00-uconsole-status.sh
 a00ddc3cb7740ca0b6c73c5e30a85e8540924c37ff1336b1032acf019771682b 802 0440 overlay/etc/sudoers.d/zz-wheel-nopasswd
 beb0393d88efa7782cbf124096a9148076d38f14598c05a44d99a59db2f7d03e 206 644 overlay/etc/systemd/network/80-wlan.network
+85bcb5af29ba8242eb344581dc5bd52d40d48348edb364f1b6124ec35e19c5c1 323 644 overlay/etc/systemd/network/90-usb0.network
 b9d6edb7c509f7a1c34b723091481c70de78906d387625bdd53ff5dde6ea3d3c 381 644 overlay/etc/systemd/network/README-examples.txt
 526bc6a2ce6f9286eecea48b1fc6e5e6568baef9694c2695f79601de255aea74 38 0777 overlay/etc/systemd/system/autovt@.service
-6607c3174981726b95f9c3a0733254646a2aa6b298895a97442e000f334e4f73 1337 644 overlay/etc/systemd/system/clatd.service
+b04e17f839fa66ca4e2531743a7832c42c97186888878d4c70b2e7a376a5004e 1516 644 overlay/etc/systemd/system/clatd.service
 526bc6a2ce6f9286eecea48b1fc6e5e6568baef9694c2695f79601de255aea74 38 0777 overlay/etc/systemd/system/getty.target.wants/getty@tty1.service
 c0a16d6a0ded504285ff0516b94c1f2ccb3fe5a1174f162c8b988b42cbbb1198 645 644 overlay/etc/systemd/system/gnss-boot-watch.service
 a6b94555567893d46ba5ddd14862d293f71df80409dfccc2ec1349db995c14eb 352 644 overlay/etc/systemd/system/gnss-health.service
@@ -63,12 +64,12 @@ ce294f383d4e19c75e4e375c628f70df3d84bdc9ea6776b4b9a286d19c1981ed 19684 755 overl
 2a8d6dd6492d4240a028bb2c95e5df9e6c6ddcace05097e798f4ae341d6473fb 2958 755 overlay/usr/lib/systemd/system-sleep/50-wifi-reset.sh
 ce7b7ddfaf5837fa5d26140c5cf4729aeaf9fdd6fd85d624f10e13d2e9517cb7 2895 755 overlay/usr/lib/uconsole-r01/4g-coldstart.sh
 b64d830e9304a9557e0b59b9a516e8673ebb628d20b8eae23bc70c71ae2149e9 5854 755 overlay/usr/lib/uconsole-r01/4g-cycle.sh
-3e7054f0be3b8688ada72113fa40c029e89cb3c53daefc8109d4daf4baea8fc3 8376 755 overlay/usr/lib/uconsole-r01/4g-data.sh
+60bb40545de73fccbe076a0d9677655c7958d2c9f1c7e5ec012f6143eee349cc 10273 755 overlay/usr/lib/uconsole-r01/4g-data.sh
 123705a329f9701ae8da6dd4a2d5f30667501e4362076681e9cd78997060e5fc 2575 755 overlay/usr/lib/uconsole-r01/4g-gnss-reset.sh
 2c13de7096c8b2aaf2db767f594d46e4dab76720de119cf3c908bdd3801ec798 8555 755 overlay/usr/lib/uconsole-r01/4g-gps-enable.py
 080820588c16a0725bb43344958dc1aaa605e739cddb7f447a40d7bd822c0f85 3945 755 overlay/usr/lib/uconsole-r01/4g-gps-recover.py
 d2bec3ff31cfcb0a9d0b3ca9fe6cccdaf23ab643776dfe204a8506598e5057ae 7761 755 overlay/usr/lib/uconsole-r01/4g-power.sh
-213b0f6da718eeb67eb62dda74b96002c4875c2b8483c69dce60abcc5789ea2a 4961 755 overlay/usr/lib/uconsole-r01/4g-watchdog.sh
+cf7fcd226ef60dca3ac86fa138a85154d1dc66ab89c247da0c2b737a218ad1bc 5422 755 overlay/usr/lib/uconsole-r01/4g-watchdog.sh
 2fb0083b6df9ea624fdea382ce7cc5639df1f6a3f5045f8d0b817163fe8ee13f 2412 755 overlay/usr/lib/uconsole-r01/at.sh
 3b62c79f91f5cc0a723680c98959066526ac9a8b595b6070211a4297b589367f 577 755 overlay/usr/lib/uconsole-r01/battery-log.sh
 892497b922596dde8993a6cea57edfcefac31c581df0e4f3656f896634a3eb91 1303 755 overlay/usr/lib/uconsole-r01/clat-preclean.sh
@@ -96,4 +97,4 @@ e8df9cc3565f709eaac01222e8dacf954dd012fbd49f95f1efbf5574ae27b1a3 2888 755 overla
 c9d2691d0214ce1f87b33dbe6a21da3a4daf7f58fa0d371cf4e287eb7c7ea4b8 1635 755 overlay/usr/lib/uconsole-r01/s2idle-test.sh
 f7fa2b0de18f6501b56038b32fe059a7870e54894329e4665ec4cc98e94bc727 875 755 overlay/usr/lib/uconsole-r01/screen-fill.py
 17b7dcfe462ac0b9e867422aa2c4d8e164d1a2161048a0582c9d57de064e571f 1117 755 overlay/usr/lib/uconsole-r01/wifi-power.sh
-f44a47968d545d872c69912ddbfede1dbf87dd33b5607afeb3f5ff86eb6345a2 5677 755 overlay/usr/local/bin/uconsole-status
+377df265f34a5ead946137ee12828a23850bdb43dd6cd02accd1984c9b26dd34 5997 755 overlay/usr/local/bin/uconsole-status

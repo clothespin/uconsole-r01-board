@@ -1,4 +1,7 @@
 [Unit]
+# The CLAT exists for the IPv6-only QMI PDP; RNDIS mode (1e0e:9011) hands us IPv4
+# directly over usb0, so there is nothing to translate.
+ConditionPathExists=/sys/class/net/wwan0
 # Stopped together with the modem by `systemctl stop uconsole-4g.target`.
 PartOf=uconsole-4g.target
 Description=464XLAT CLAT daemon (cellular IPv4)

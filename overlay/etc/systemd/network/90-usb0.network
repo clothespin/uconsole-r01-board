@@ -1,0 +1,15 @@
+# RNDIS from the SIM7600 in 1e0e:9011 mode (the ClockworkPi "cpi" firmware).
+# The module runs its own NAT and DHCP server, so this link only needs an address.
+# Metric 100 keeps Wi-Fi (10) preferred when both are up.
+[Match]
+Name=usb0
+
+[Network]
+DHCP=yes
+IPv6AcceptRA=yes
+
+[DHCPv4]
+RouteMetric=100
+
+[DHCP]
+UseDomains=true

@@ -20,6 +20,7 @@ set -u
 MIN_INTERVAL=180
 STAMP=/run/uconsole-4g-watchdog.last
 DEV=/dev/uconsole-qmi          # udev: 70-uconsole-4g.rules (the cdc-wdm index moves)
+USBPID=$(lsusb 2>/dev/null | awk '{for (i=1;i<=NF;i++) if ($i ~ /^1e0e:/) {print $i; exit}}')
 PROBE=2001:4860:4860::8888      # Google DNS64: reachable only with a live PDP
 AT_PORT=$(/usr/bin/python3 /usr/lib/uconsole-r01/portfind.py --at 2>/dev/null)
 [ -n "$AT_PORT" ] || AT_PORT=/dev/ttyUSB-at   # udev name, may be stale
@@ -133,6 +134,17 @@ if [ -c "$DEV" ]; then
 	esac
 else
 	redial "no $DEV"
+fi
+
+# RNDIS firmware: IPv4 over usb0 from the module's own NAT, no wwan0 to test.
+if [ "$USBPID" = "1e0e:9011" ]; then
+	if [ -z "$(ip -4 -brief addr show dev usb0 scope global 2>/dev/null)" ]; then
+		redial "no IPv4 address on usb0"
+	fi
+	if ! ping -4 -c1 -W3 -I usb0 8.8.8.8 2>&1 | grep -q " 0% packet loss"; then
+		redial "no IPv4 reachability via usb0"
+	fi
+	exit 0
 fi
 
 if [ -z "$(ip -6 -brief addr show dev wwan0 scope global 2>/dev/null)" ]; then
