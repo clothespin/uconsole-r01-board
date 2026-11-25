@@ -53,6 +53,16 @@ def main():
     engine = next((l for l in state if l.startswith("+CGPS")), "?")
     print(f"engine: {engine}", flush=True)
     if ",0" in engine.replace(" ", ""):
+        # An engine started within ~60 s of module power-up dies with the module's
+        # boot-time NMEA output and stays wedged until a power cycle (4g-gps-enable.py).
+        try:
+            age = time.time() - os.stat(os.path.realpath(NMEA)).st_ctime
+        except OSError:
+            age = 0.0
+        if age < 90:
+            print(f"module is {age:.0f} s old - waiting {90 - age:.0f} s for its boot event"
+                  " before starting the engine", flush=True)
+            time.sleep(90 - age)
         print("engine off -> AT+CGPS=1", flush=True)
         print("  " + " ".join(ask(at, "AT+CGPS=1", 5)), flush=True)
         engine = next((l for l in ask(at, "AT+CGPS?") if l.startswith("+CGPS")), "?")

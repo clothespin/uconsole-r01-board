@@ -51,7 +51,10 @@ fi
 nmea=/dev/sim7600/nmea
 [ -c "$nmea" ] || exit 1
 
-# Passive: reads for up to 3 s and writes nothing to the port.
+# Passive: reads for up to 4.5 s and writes nothing to the port.  The first 1.5 s are
+# discarded: an unread port hands over what the module buffered while nobody listened,
+# and that backlog passed this check for a port that had been silent for 90 s
+# (2026-11-25 11:03).
 if [ "$require_stream" = 1 ] && ! /usr/bin/python3 - "$nmea" <<'PY'
 import os, select, sys, termios, time, tty
 fd = os.open(sys.argv[1], os.O_RDONLY | os.O_NOCTTY | os.O_NONBLOCK)
@@ -59,6 +62,13 @@ tty.setraw(fd)
 a = termios.tcgetattr(fd)
 a[4] = a[5] = termios.B115200
 termios.tcsetattr(fd, termios.TCSANOW, a)
+end = time.time() + 1.5
+while time.time() < end:
+    if select.select([fd], [], [], 0.2)[0]:
+        try:
+            os.read(fd, 4096)
+        except OSError:
+            break
 buf, end = b"", time.time() + 3
 while time.time() < end and buf.count(b"$G") < 5:
     if select.select([fd], [], [], 0.2)[0]:

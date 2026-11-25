@@ -1,0 +1,16 @@
+[Unit]
+Description=Recover a silent GNSS receiver (power-cycles the 4G module only when the engine is wedged)
+Documentation=file:///usr/lib/uconsole-r01/4g-gps-recover.py
+# Started by uconsole-gnss-watch when gpsd has reported nothing for several samples.
+# Deliberately not PartOf uconsole-4g.target: a wedged engine needs a module power
+# cycle, which stops and restarts that target, and this unit has to outlive the stop.
+# The script does nothing when the target is not running (4G switched off).
+
+[Service]
+Type=oneshot
+ExecStart=/usr/bin/python3 -u /usr/lib/uconsole-r01/4g-gps-recover.py
+# Exit 3 = skipped on purpose (rate limit, 4G off); not a unit failure.
+SuccessExitStatus=3
+# stop target (<= 3 min) + key-off (<= 1 min) + start target, whose GNSS unit waits
+# for the module's boot event (<= 150 s after enumeration) and then confirms.
+TimeoutStartSec=900

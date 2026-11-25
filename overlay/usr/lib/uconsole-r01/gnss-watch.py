@@ -7,10 +7,14 @@ process"), and two readers of one NMEA stream interleave and lose sentences.
 gpsd is therefore the single consumer, and everything else asks it — which is
 what this does, via `gpspipe -w`.
 
-Writes the state to /run/uconsole-4g/gnss-state, logs changes and a heartbeat to
-the journal, and escalates to 4g-gps-recover.py when the receiver has been quiet
-long enough (that script decides whether the engine is wedged and power-cycles
-the modem if it is).
+Writes the state to /run/uconsole-4g/gnss-state and logs changes and a heartbeat to
+the journal.  It acts on one symptom only: gpsd reporting nothing at all.  After a
+gpsd restart has not helped it starts uconsole-gnss-recover.service, which looks at
+the NMEA port and power-cycles the module only if the engine is wedged.
+
+It never acts on "no satellites": with this antenna the first satellite can take ten
+minutes, and the old escalation (stop the engine after ten quiet minutes, every 30)
+threw away a satellite tracked for 20 minutes on 2026-11-25 10:13:53.
 """
 import json
 import pathlib
@@ -22,9 +26,9 @@ STATE = "/run/uconsole-4g/gnss-state"
 # Every sample that has satellites in it is appended here, with a timestamp, so
 # a reception window is on record even if nobody is watching the journal.
 RECORD = "/var/log/gnss.log"
-RECOVER = "/usr/lib/uconsole-r01/4g-gps-recover.py"
-RECOVER_AFTER = 600.0     # quiet minutes before testing for the wedge
-RECOVER_EVERY = 1800.0    # never hammer the modem with power cycles
+RECOVER_UNIT = "uconsole-gnss-recover.service"
+RECOVER_AT = 3            # silent samples before recovery (a gpsd restart comes at 2)
+RECOVER_EVERY = 10        # ...and again every this many silent samples; the unit rate-limits cycles
 INTERVAL = 60.0
 SAMPLE = 12               # gpspipe -n: reports to read before deciding
 HEARTBEAT = 300.0
@@ -86,19 +90,14 @@ def gps_state():
     return "no-sats", f"{len(sats)} sats with signal, best {best:.0f} dB-Hz (need >=30)"
 
 
-def maybe_recover(quiet_since, last_try):
-    now = time.time()
-    if quiet_since is None or now - quiet_since < RECOVER_AFTER:
-        return last_try
-    if now - last_try < RECOVER_EVERY:
-        return last_try
+def request_recovery(reason):
+    # --no-block: the recovery may stop this very unit (it restarts the 4G target), so
+    # it runs in its own unit and this process must not wait for it.
     try:
-        out = subprocess.run([RECOVER], capture_output=True, text=True, timeout=240)
-        lines = (out.stdout or "").strip().splitlines()
-        log("recovery: " + (lines[-1] if lines else f"rc={out.returncode}"))
+        subprocess.run(["systemctl", "start", "--no-block", RECOVER_UNIT], timeout=30)
+        log(f"started {RECOVER_UNIT} ({reason})")
     except (subprocess.TimeoutExpired, OSError) as exc:
-        log(f"recovery failed: {exc}")
-    return now
+        log(f"could not start {RECOVER_UNIT}: {exc}")
 
 
 def restart_gpsd(reason):
@@ -111,7 +110,6 @@ def restart_gpsd(reason):
 
 def main():
     last_state, last_beat = None, 0.0
-    quiet_since, last_try = None, 0.0
     dead_samples = 0
     pathlib.Path("/run/uconsole-4g").mkdir(parents=True, exist_ok=True)
 
@@ -124,22 +122,18 @@ def main():
             pass
 
         if state in ("fix", "ok"):
-            quiet_since = None
             if state != last_state or time.time() - last_beat > HEARTBEAT:
                 record(state, detail)
-        elif quiet_since is None:
-            quiet_since = now
         if state == "no-stream":
             dead_samples += 1
-            if dead_samples in (2, 6, 20):
-                # The NMEA tty moves between interfaces across re-enumerations and
-                # gpsd keeps the device it resolved at start-up, so a silent gpsd is
-                # usually a stale device rather than a dead receiver.
+            if dead_samples == 2:
+                # A gpsd holding a node that a re-enumeration replaced also goes quiet;
+                # restarting it is cheap, so try that first.
                 restart_gpsd(f"{dead_samples} samples without a report")
+            elif dead_samples >= RECOVER_AT and (dead_samples - RECOVER_AT) % RECOVER_EVERY == 0:
+                request_recovery(f"{dead_samples} samples without a report")
         else:
             dead_samples = 0
-        if state not in ("fix", "ok"):
-            last_try = maybe_recover(quiet_since, last_try)
 
         if state != last_state:
             log(f"state={state} {detail}")

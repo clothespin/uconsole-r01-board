@@ -1,110 +1,215 @@
 #!/usr/bin/env python3
-"""Recover a wedged SIM7600 GNSS engine, or say that it is not wedged.
+"""Bring a silent SIM7600 GNSS receiver back, without touching one that works.
 
-The wedge looks like this and nothing else:
+Run by uconsole-gnss-recover.service, which uconsole-gnss-watch starts when gpsd has
+reported nothing for several samples.  It decides from the NMEA port and never stops
+a healthy engine:
 
-    AT+CGPS?        -> +CGPS: 1,1      (session on, standalone)
-    AT+CGPS=0       -> OK              (asked it to stop)
-    AT+CGPS?        -> +CGPS: 1,1      (ignored: still "on")
-    NMEA             -> empty GGA/RMC/GSA, no GSV, for hours
+  4G switched off (target inactive) -> nothing to do; somebody wanted it off
+  module not on USB                 -> not a GNSS fault (uconsole-4g-power owns that)
+  NMEA bytes on the port            -> the receiver is fine; restart gpsd
+  silent, engine off (+CGPS: 0)     -> the module ended its boot-time output and nothing
+                                       started a session after it; AT+CGPS=1 brings it back
+  silent, engine on  (+CGPS: 1)     -> wedged: a session started before the module's boot
+                                       event (see 4g-gps-enable.py).  AT+CGPS=0 is ignored in
+                                       that state; only a module power cycle clears it, so:
+                                       stop uconsole-4g.target, key the module off, verify it
+                                       left USB, start the target again.
 
-A healthy receiver that simply sees no sky answers the same queries with
-``+CGPS: 0,1`` after the stop, and a restart works.  So the state change test is
-the discriminator; GSV cannot be used because it is absent both when wedged and
-when the sky is empty.
+History: the previous version tested the engine by stopping it (AT+CGPS=0) after ten
+minutes without a fix, every 30 minutes.  On 2026-11-25 10:13:53 that discarded the one
+satellite the receiver had been tracking for 20 minutes.  No reception is not a fault
+this script acts on; silence is.
 
-When the signature matches, nothing we can do from software clears it: AT+CFUN=1,1,
-a RESET pulse, AT+CGPSDEL, a USB host-controller reload and the AT+CPOF + PWRKEY
-power cycle (what ./4g-coldstart.sh does) were all tried on 2026-11-22 and all
-left the engine answering ``1,1`` (docs/07-traps.md 106, docs/13).  Only removing
-VBAT - a board power cycle - puts it back to ``0,1``.
+Power cycles back off 15, 30, 60 ... minutes (cap 4 h) while they keep failing.  The
+record lives in /run/uconsole-4g/gnss-recover, so it survives the watcher restarts that a
+cycle causes, and resets on reboot.
 
-For that reason this script is NOT scheduled: with the antenna receiving nothing,
-every run would power-cycle the modem for no gain.  Run it by hand when reception
-is expected to be possible.
-
-Exit 0 if the receiver ends up healthy or was never wedged; 1 if it stayed wedged.
+Exit 0 when NMEA flows at the end, 1 when it does not, 3 when skipped (rate limit, 4G off).
 """
+import json
 import os
 import re
+import select
 import subprocess
 import sys
 import time
+import tty
 
+NMEA = "/dev/sim7600/nmea"
 AT = "/usr/lib/uconsole-r01/at.sh"
-COLDSTART = "/usr/lib/uconsole-r01/4g-coldstart.sh"
-STATE_DIR = "/run/uconsole-4g"
+POWER = "/usr/lib/uconsole-r01/4g-power.sh"
+RECORD = "/run/uconsole-4g/gnss-recover"
+BASE_INTERVAL = 900.0
+MAX_INTERVAL = 4 * 3600.0
 
 
-def at(cmd, wait=3, tries=3):
-    """Run one AT command, retrying when the port gives no answer at all.
+def log(msg):
+    print(time.strftime("%H:%M:%S"), msg, flush=True)
 
-    at.sh resolves the port itself (its probe can collide with another reader and
-    come back empty), so a single silent call is not evidence that the modem is
-    mute - retry before concluding anything.
-    """
-    seen = []
-    for attempt in range(tries):
+
+def on_usb():
+    out = subprocess.run(["lsusb"], capture_output=True, text=True).stdout
+    return re.search(r"1e0e:9[0-9]{3}", out, re.I) is not None
+
+
+def wait_usb(present, seconds):
+    for _ in range(seconds):
+        if on_usb() == present:
+            return True
+        time.sleep(1)
+    return False
+
+
+def nmea_bytes(seconds=8.0, backlog=2.0):
+    """Bytes on the NMEA port in a passive window.  gpsd may hold the port too; a second
+    reader takes some of the stream, but a streaming port still shows bytes here.
+    The first ``backlog`` seconds are not counted: an unread port hands over the output
+    the module buffered while nobody listened, which is no evidence of a live stream."""
+    try:
+        fd = os.open(NMEA, os.O_RDONLY | os.O_NOCTTY | os.O_NONBLOCK)
+    except OSError:
+        return 0
+    try:
+        tty.setraw(fd)
+        got, start = 0, time.time()
+        while time.time() < start + backlog + seconds:
+            r, _, _ = select.select([fd], [], [], 0.5)
+            if r:
+                try:
+                    data = os.read(fd, 4096)
+                except BlockingIOError:
+                    continue
+                except OSError:
+                    break
+                if time.time() >= start + backlog:
+                    got += len(data)
+        return got
+    finally:
+        os.close(fd)
+
+
+def at(cmd, wait=3):
+    try:
+        out = subprocess.run([AT, cmd, str(wait)], capture_output=True, text=True, timeout=60).stdout
+    except (subprocess.TimeoutExpired, OSError):
+        return ""
+    return " ".join((out or "").split())
+
+
+def systemctl(*args, timeout=120):
+    try:
+        return subprocess.run(["systemctl", *args], capture_output=True, text=True,
+                              timeout=timeout).returncode
+    except subprocess.TimeoutExpired:
+        return 124
+
+
+def load():
+    try:
+        with open(RECORD) as fh:
+            return json.load(fh)
+    except (OSError, ValueError):
+        return {"last": 0.0, "failures": 0}
+
+
+def save(rec):
+    os.makedirs(os.path.dirname(RECORD), exist_ok=True)
+    with open(RECORD, "w") as fh:
+        json.dump(rec, fh)
+
+
+def gpsd_sentences():
+    """NMEA sentences gpsd relays within ~30 s; gpsd may still be in its start retry."""
+    for _ in range(3):
         try:
-            out = subprocess.run([AT, cmd, str(wait)], capture_output=True, text=True,
-                                 timeout=90)
-            reply = (out.stdout or "").replace("\r", " ").replace("\n", " ").strip()
-        except subprocess.TimeoutExpired:
-            reply = ""
-        if reply:
-            return reply
-        seen.append("")
-        time.sleep(2)
-    return ""
+            out = subprocess.run(["gpspipe", "-r", "-n", "20"], capture_output=True,
+                                 text=True, timeout=30).stdout
+        except (subprocess.TimeoutExpired, OSError):
+            out = ""
+        n = sum(1 for line in out.splitlines() if line.startswith("$"))
+        if n:
+            return n
+        time.sleep(15)
+    return 0
 
 
-def cgps_state():
-    """Return the two state fields, e.g. "1,1".  The reply is '+CGPS: 1,1', so the
-    value is the token *after* '+CGPS:', not part of it."""
-    reply = at("AT+CGPS?", 3)
-    m = re.search(r"\+CGPS:\s*([0-9]\s*,\s*[0-9])", reply)
-    if m:
-        return m.group(1).replace(" ", "")
-    return reply.strip()
-
-
-def wedged():
-    """True when the engine claims to be on but refuses to stop."""
-    state = cgps_state()
-    if "1," not in state + ",":
-        return False, state, "not running"
-    stop = at("AT+CGPS=0", 3)
-    time.sleep(4)
-    after = cgps_state()
-    if after.startswith("1"):
-        return True, after, stop
-    # It stopped on request: healthy.  Start it again, honouring the 2-30 s rule.
-    time.sleep(6)
-    at("AT+CGPS=1", 6)
-    return False, after, stop
+def power_cycle():
+    log("stopping uconsole-4g.target")
+    systemctl("stop", "uconsole-4g.target", timeout=180)
+    # Stopping the target returns before the power unit's ExecStop (the key-off press)
+    # has run; pressing here as well raced it on 2026-11-25 11:07 (two presses, one
+    # 'Device or resource busy').  Stop the unit itself, which waits for the press.
+    systemctl("stop", "uconsole-4g-power", timeout=120)
+    if on_usb() and not wait_usb(False, 40):
+        # ExecStop honours /run/uconsole-4g/keep-powered; a recovery has to remove power
+        # regardless, so press the key itself - now that nothing else is pressing it.
+        log("module still on USB after the power unit stopped - pressing the key here")
+        subprocess.run([POWER, "off"], timeout=120)
+    if not wait_usb(False, 60):
+        log("module did not leave USB - cannot power-cycle it")
+        return False
+    log("module is off USB")
+    time.sleep(5)
+    log("starting uconsole-4g.target (the engine starts after the module's boot event)")
+    systemctl("start", "uconsole-4g.target", timeout=600)
+    return True
 
 
 def main():
-    os.makedirs(STATE_DIR, exist_ok=True)
-    is_wedged, state, stop_reply = wedged()
-    stamp = time.strftime("%Y-%m-%d %H:%M:%S")
-    line = f"{stamp} state={state} stop_reply={stop_reply!r} wedged={is_wedged}"
-    print(line, flush=True)
-    with open(os.path.join(STATE_DIR, "gnss-recovery"), "w") as fh:
-        fh.write(line + "\n")
-    if not is_wedged:
+    state = subprocess.run(["systemctl", "is-active", "uconsole-4g.target"],
+                           capture_output=True, text=True).stdout.strip()
+    if state not in ("active", "activating"):
+        log(f"uconsole-4g.target is {state or 'unknown'} - 4G is off, nothing to recover")
+        return 3
+    if not on_usb():
+        log("module not on USB - not a GNSS fault, leaving it to uconsole-4g-power")
+        return 1
+    n = nmea_bytes()
+    if n:
+        log(f"NMEA flowing ({n} bytes in 8 s) - the receiver is fine; restarting gpsd")
+        systemctl("restart", "gpsd")
         return 0
-    print("receiver is wedged: doing a true power cycle", flush=True)
-    rc = subprocess.run([COLDSTART], timeout=180).returncode
-    time.sleep(15)
-    after = cgps_state()
-    print(f"after coldstart rc={rc} state={after}", flush=True)
-    if after.startswith("0"):
-        at("AT+CGPS=1", 6)
+    reply = at("AT+CGPS?")
+    log(f"NMEA port silent; AT+CGPS? -> {reply or 'no answer'}")
+    if "+CGPS: 0" in reply:
+        log("engine off - starting it")
+        log(f"AT+CGPS=1 -> {at('AT+CGPS=1', 6) or 'no answer'}")
         time.sleep(6)
-        after = cgps_state()
-        print(f"engine restart -> {after}", flush=True)
-    return 0 if after.startswith("1") else 1
+        n = nmea_bytes()
+        if n:
+            log(f"NMEA back ({n} bytes in 8 s) - restarting gpsd")
+            systemctl("restart", "gpsd")
+            return 0
+        log("still silent after the start")
+
+    rec = load()
+    interval = min(BASE_INTERVAL * 2 ** rec.get("failures", 0), MAX_INTERVAL)
+    wait = rec.get("last", 0.0) + interval - time.time()
+    if wait > 0:
+        log(f"WEDGED, but a power cycle ran {time.time() - rec['last']:.0f} s ago; "
+            f"next one allowed in {wait:.0f} s")
+        return 3
+    log("WEDGED (engine on, NMEA port silent) - power-cycling the module")
+    rec["last"] = time.time()
+    save(rec)
+    ok = power_cycle()
+    # uconsole-4g-gps is active only if the engine started after the boot event and the
+    # stream was still there once the module was past it.  Then check end to end through
+    # gpsd - reading the port here instead made gpsd refuse to start ("already opened by
+    # another process", 2026-11-25 11:10:45).
+    gps = subprocess.run(["systemctl", "is-active", "uconsole-4g-gps"],
+                         capture_output=True, text=True).stdout.strip()
+    n = gpsd_sentences() if ok and gps == "active" else 0
+    ok = ok and gps == "active" and n > 0
+    rec["failures"] = 0 if ok else rec.get("failures", 0) + 1
+    save(rec)
+    if ok:
+        log(f"recovered: uconsole-4g-gps {gps}, gpsd relayed {n} NMEA sentences")
+        return 0
+    log(f"not recovered: uconsole-4g-gps {gps}, gpsd relayed {n} sentences; "
+        f"{rec['failures']} failed cycle(s) in a row")
+    return 1
 
 
 if __name__ == "__main__":

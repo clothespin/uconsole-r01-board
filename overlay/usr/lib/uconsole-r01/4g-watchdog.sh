@@ -105,6 +105,17 @@ restart_data() {
 }
 
 if ! lsusb | grep -qiE '1e0e:9[0-9]{3}'; then
+	# Power-up belongs to uconsole-4g-power.  While it is starting the module is absent by
+	# design, and a restart then kills the start between key presses: on 2026-11-25 11:07:38
+	# this timer fired the moment the target started (OnBootSec had long passed), found no
+	# modem, and restarted the power unit 2 s into its start.  A second 4500 ms press on a
+	# module that is still booting powers it off again.  Only an *active* power unit with
+	# no module behind it is this script's business.
+	power=$(systemctl is-active uconsole-4g-power 2>/dev/null)
+	if [ "$power" != active ]; then
+		log "modem not on USB, uconsole-4g-power is ${power:-unknown} - leaving power to it"
+		exit 0
+	fi
 	if recent; then
 		exit 0
 	fi

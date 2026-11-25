@@ -155,7 +155,11 @@ sleep 5
 log "usb: $(lsusb | grep -i 1e0e || echo none)"
 [ -c /dev/sim7600/at ] && {
     log "CGPS? -> $(at /dev/sim7600/at 'AT+CGPS?' 3)"
-    log "CGPS=1 -> $(at /dev/sim7600/at 'AT+CGPS=1' 6)"
+    # Not AT+CGPS=1 here: an engine started within ~60 s of power-up dies with the
+    # module's boot-time NMEA output and stays wedged until the next power cycle
+    # (4g-gps-enable.py).  The GNSS unit waits for that event before it starts.
+    log "restarting uconsole-4g-gps (waits for the module's boot event)"
+    systemctl restart uconsole-4g-gps || log "uconsole-4g-gps failed - see journalctl -u uconsole-4g-gps"
     log "GSV: $(nmea_sats 30)"
 }
 log "=== done ==="

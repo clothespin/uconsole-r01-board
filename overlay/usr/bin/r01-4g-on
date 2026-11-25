@@ -13,7 +13,11 @@ fi
 # systemctl start blocks until every wanted unit reports started, and if the data unit is
 # crash-looping that can take an unbounded time (an earlier version hung for 50 minutes).
 # Bound it, and say which unit is unhappy instead of sitting there.
-TIMEOUT=${R01_4G_TIMEOUT:-180}
+# 420 s: power-on (up to two key presses, ~100 s when the first one is not enough)
+# plus the GNSS unit, which waits for the module's boot event and confirms the stream
+# at module age 150 s (4g-gps-enable.py).  Measured after a reboot on 2026-11-25:
+# 263 s with two presses.
+TIMEOUT=${R01_4G_TIMEOUT:-420}
 echo "starting uconsole-4g.target (timeout ${TIMEOUT}s)"
 if ! timeout "$TIMEOUT" systemctl start uconsole-4g.target; then
     rc=$?

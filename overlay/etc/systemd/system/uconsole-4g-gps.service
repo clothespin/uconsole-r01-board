@@ -13,7 +13,10 @@ StartLimitIntervalSec=0
 [Service]
 Type=oneshot
 RemainAfterExit=yes
-ExecStart=/usr/bin/python3 /usr/lib/uconsole-r01/4g-gps-enable.py
+# 4g-gps-enable waits for the module's boot event before starting the engine (up to
+# 150 s after enumeration) and then confirms the stream once; give it room.
+TimeoutStartSec=420
+ExecStart=/usr/bin/python3 -u /usr/lib/uconsole-r01/4g-gps-enable.py
 # One-shot: if there is no modem (target stopped) it must stay down, not retry.
 Restart=no
 RestartSec=5
