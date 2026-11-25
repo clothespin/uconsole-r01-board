@@ -134,8 +134,13 @@ u=/sys/bus/platform/drivers/dw-apb-uart/2500000.serial
 [ -e "$u" ] && { echo 2500000.serial > /sys/bus/platform/drivers/dw-apb-uart/unbind 2>/dev/null; log "uart0 unbound"; }
 
 # Power key: pressed then released.  2200 ms woke the module on some boots and
-# not others (2026-11-22 06:54 boot: two attempts needed), so press for 2600 ms
-# (manual 3.2.1 asks for 2.5 s) and retry once if it does not enumerate.
+# not others (2026-11-22 06:54 boot: two attempts needed), 3000 ms failed twice in
+# a row on 2026-11-24 08:00 while a manual 4500 ms press brought it up within 3 s,
+# and after a full power cut 3000 ms failed again on 2026-11-25 (08:51:54 press,
+# nothing for 60 s; the retry at 08:53:14 enumerated 8 s later).  So press
+# 4500 ms: the same duration 'off' uses, which is safe here because this path
+# only runs when the module is absent from USB by the check above.  Retry once if
+# it does not enumerate.
 # EBUSY means something else still holds the line - clear it, because gpioset
 # exits non-zero without pressing at all.
 # A press that lands while the module is still shutting down is ignored, so wait out
@@ -151,7 +156,7 @@ fi
 
 # The order matters: press the key first, give the module a moment to wake (RESET
 # while it is still off would be ignored), then pulse RESET.
-press_key 3000
+press_key 4500
 sleep 2
 
 # PB9: high 5 s, then low (the vendor script's sleep 5; gpioset -t toggles).
@@ -172,8 +177,8 @@ for attempt in 1 2; do
         sleep 1
     done
     [ "$attempt" = 1 ] || break
-    log "not enumerated after ${ENUM_WAIT} s - pressing again"
-    press_key 3000
+    log "not enumerated after ${ENUM_WAIT} s - pressing again (4500 ms)"
+    press_key 4500
     sleep 3
 done
 fail "modem did not enumerate within $((ENUM_WAIT * 2)) s"

@@ -1,16 +1,21 @@
 #!/bin/bash
-# GNSS health watchdog: if the engine says it is running but nothing has been
-# heard for a long time, cycle the module's own power (PWRKEY long press).
+# GNSS health observer: records how long the receiver has been silent, and does
+# nothing else.
 #
-# Why: the receiver has been observed to report "+CGPS: 1,1" while searching
-# nothing, and only a PWRKEY cycle resets that (docs/13, traps #101/#118).  The
-# watchdog turns that manual recovery into something automatic.
+# History: this started as a watchdog that PWRKEY-cycled the modem when the
+# engine said "+CGPS: 1,1" but no satellites had appeared for an hour.  That was
+# wrong, and measurably harmful: a module power cycle resets the GNSS engine, so
+# every cycle threw away the acquisition in progress.  On 2026-11-24 06:47 the
+# cycle fired 11 s into a fresh boot and restarted the receiver underneath a live
+# trace (journal: "gnss-health: restarted uconsole-4g-data").  Silence is the
+# *expected* state until a cold fix, which can take minutes; cycling cannot
+# create satellites, only postpone them.
+#
+# The wedged-engine case that motivated the original watchdog is now avoided at
+# the source: 4g-gps-enable leaves a running engine alone instead of issuing
+# CGPS=0/CGPS=1, which is what used to kill reception.
 #
 #   gnss-health.sh            # run one check (systemd timer calls this)
-#
-# Rate limited: never cycles more than once per GNSS_HEALTH_COOLDOWN seconds
-# (default 7200), because a genuinely blocked sky is not a reason to keep
-# power cycling the modem.
 set -u
 
 STATE=/run/uconsole-4g/gnss-state
@@ -61,15 +66,7 @@ if [ -r "$STAMP" ]; then
     fi
 fi
 
-log "silent ${silent}s with ${engine} - cycling module power (PWRKEY long press)"
-date +%s > "$STAMP"
-if /usr/bin/r01-4g-power-cycle; then
-    log "power cycle completed"
-else
-    log "power cycle FAILED (exit $?)"
-    exit 1
-fi
-
-# Bring the engine and its consumers back the way a boot would.
-systemctl restart uconsole-4g-data 2>/dev/null || true
-log "restarted uconsole-4g-data; next check will judge the result"
+log "silent ${silent}s with ${engine} - observer only, no action"
+# Deliberately no power cycle here: see the header.  A cycle resets the very
+# acquisition this watchdog would be trying to protect.
+exit 0

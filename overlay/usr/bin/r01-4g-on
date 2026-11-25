@@ -10,6 +10,30 @@ set -u
 if [ "$(id -u)" -ne 0 ]; then
     exec sudo -n -- "$0" "$@"
 fi
-systemctl start uconsole-4g.target
+# systemctl start blocks until every wanted unit reports started, and if the data unit is
+# crash-looping that can take an unbounded time (an earlier version hung for 50 minutes).
+# Bound it, and say which unit is unhappy instead of sitting there.
+TIMEOUT=${R01_4G_TIMEOUT:-180}
+echo "starting uconsole-4g.target (timeout ${TIMEOUT}s)"
+if ! timeout "$TIMEOUT" systemctl start uconsole-4g.target; then
+    rc=$?
+    echo "r01-4g-on: start failed or timed out (rc=$rc)" >&2
+    systemctl --no-pager --lines=6 status uconsole-4g-power uconsole-4g-data 2>&1 | sed 's/^/  /' >&2
+    exit 1
+fi
+
+# The target uses Wants=, not Requires=, so systemctl reports success even when the
+# power unit failed and the module never appeared - measured 2026-11-24 08:00: rc=0
+# with "no 1e0e device" in lsusb.  Verify the outcome here instead of trusting it.
 sleep 3
+if ! lsusb | grep -qiE '1e0e:9[0-9]{3}'; then
+    echo "r01-4g-on: the target started but the module is not on USB" >&2
+    systemctl --no-pager --lines=8 status uconsole-4g-power 2>&1 | sed 's/^/  /' >&2
+    exit 1
+fi
+
+if ! /usr/lib/uconsole-r01/4g-data.sh status 2>/dev/null | grep -q '^state=up'; then
+    echo "r01-4g-on: module is up but the data link is not (see: systemctl status uconsole-4g-data)" >&2
+fi
+
 exec r01-4g-status
