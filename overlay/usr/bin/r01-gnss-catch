@@ -4,12 +4,14 @@
 Short, boring GNSS check that prints a line every 5 s so you can stop after ten
 seconds if the answer is obviously zero, instead of waiting out a long window.
 
-It only *requests* the engine to run when it reports off (that is the one path
-that has ever worked: AT+CGPS=1 -> OK).  It never sends AT+CGPS=0, which leaves
-the module in the state where it claims +CGPS: 1,1 and searches nothing.
+When the engine reports off it restarts uconsole-4g-gps, which starts it after the
+module's boot event and gives it the time (4g-gps-enable.py).  It never sends
+AT+CGPS=0, which leaves the module in the state where it claims +CGPS: 1,1 and
+searches nothing.
 """
 import os
 import select
+import subprocess
 import sys
 import termios
 import time
@@ -52,22 +54,19 @@ def main():
     state = ask(at, "AT+CGPS?")
     engine = next((l for l in state if l.startswith("+CGPS")), "?")
     print(f"engine: {engine}", flush=True)
-    if ",0" in engine.replace(" ", ""):
-        # An engine started within ~60 s of module power-up dies with the module's
-        # boot-time NMEA output and stays wedged until a power cycle (4g-gps-enable.py).
-        try:
-            age = time.time() - os.stat(os.path.realpath(NMEA)).st_ctime
-        except OSError:
-            age = 0.0
-        if age < 90:
-            print(f"module is {age:.0f} s old - waiting {90 - age:.0f} s for its boot event"
-                  " before starting the engine", flush=True)
-            time.sleep(90 - age)
-        print("engine off -> AT+CGPS=1", flush=True)
-        print("  " + " ".join(ask(at, "AT+CGPS=1", 5)), flush=True)
+    if engine.replace(" ", "").startswith("+CGPS:0"):   # off reads "+CGPS: 0,1" (measured)
+        # Through the unit, not a bare AT+CGPS=1: an engine started within ~60 s of
+        # module power-up dies with the module's boot-time NMEA output and stays wedged
+        # until a power cycle, and the engine is not told the time unless we tell it.
+        print("engine off -> systemctl restart uconsole-4g-gps"
+              " (waits for the module's boot event if it is young)", flush=True)
+        os.close(at)
+        rc = subprocess.run(["systemctl", "restart", "uconsole-4g-gps"]).returncode
+        if rc:
+            print(f"  failed (exit {rc}) - see journalctl -u uconsole-4g-gps", flush=True)
+        at = open_port(AT, rw=True)
         engine = next((l for l in ask(at, "AT+CGPS?") if l.startswith("+CGPS")), "?")
         print(f"engine: {engine}", flush=True)
-        ask(at, "AT+CGPSINFOCFG=1,255", 2)
 
     print(f"reading {NMEA} ({os.path.realpath(NMEA)}) for {seconds}s", flush=True)
 

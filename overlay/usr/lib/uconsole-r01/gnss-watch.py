@@ -12,6 +12,10 @@ the journal.  It acts on one symptom only: gpsd reporting nothing at all.  After
 gpsd restart has not helped it starts uconsole-gnss-recover.service, which looks at
 the NMEA port and power-cycles the module only if the engine is wedged.
 
+The module does not tell its GNSS engine the time, so uconsole-4g-gps does when it
+starts the engine (4g-gps-enable.py).  If no trustworthy clock existed at that moment -
+no network yet - this asks again every few minutes until the engine has it.
+
 It never acts on "no satellites": with this antenna the first satellite can take ten
 minutes, and the old escalation (stop the engine after ten quiet minutes, every 30)
 threw away a satellite tracked for 20 minutes on 2026-11-25 10:13:53.
@@ -30,6 +34,8 @@ RECOVER_UNIT = "uconsole-gnss-recover.service"
 RECOVER_AT = 3            # silent samples before recovery (a gpsd restart comes at 2)
 RECOVER_EVERY = 10        # ...and again every this many silent samples; the unit rate-limits cycles
 INTERVAL = 60.0
+GIVE_TIME = ["/usr/bin/python3", "/usr/lib/uconsole-r01/4g-gps-enable.py", "--time"]
+TIME_EVERY = 5            # samples between checks; it does nothing once the engine has the time
 SAMPLE = 12               # gpspipe -n: reports to read before deciding
 HEARTBEAT = 300.0
 
@@ -108,9 +114,22 @@ def restart_gpsd(reason):
         log(f"gpsd restart failed: {exc}")
 
 
+def give_time():
+    """4g-gps-enable.py --time: silent and without an AT command if this module session has it."""
+    try:
+        out = subprocess.run(GIVE_TIME, capture_output=True, text=True, timeout=60)
+    except (subprocess.TimeoutExpired, OSError) as exc:
+        log(f"time for the GNSS engine: {exc}")
+        return False
+    said = " ".join((out.stdout + out.stderr).split())
+    if said:
+        log(said)
+
+
 def main():
     last_state, last_beat = None, 0.0
     dead_samples = 0
+    samples = 0
     pathlib.Path("/run/uconsole-4g").mkdir(parents=True, exist_ok=True)
 
     while True:
@@ -124,6 +143,11 @@ def main():
         if state in ("fix", "ok"):
             if state != last_state or time.time() - last_beat > HEARTBEAT:
                 record(state, detail)
+        # Only with a stream: a silent port is the recovery's business, and the
+        # module may be about to be power-cycled.
+        if state != "no-stream" and samples % TIME_EVERY == 0:
+            give_time()
+        samples += 1
         if state == "no-stream":
             dead_samples += 1
             if dead_samples == 2:

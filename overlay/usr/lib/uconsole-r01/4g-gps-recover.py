@@ -9,7 +9,8 @@ a healthy engine:
   module not on USB                 -> not a GNSS fault (uconsole-4g-power owns that)
   NMEA bytes on the port            -> the receiver is fine; restart gpsd
   silent, engine off (+CGPS: 0)     -> the module ended its boot-time output and nothing
-                                       started a session after it; AT+CGPS=1 brings it back
+                                       started a session after it; restart uconsole-4g-gps,
+                                       which starts the engine and gives it the time
   silent, engine on  (+CGPS: 1)     -> wedged: a session started before the module's boot
                                        event (see 4g-gps-enable.py).  AT+CGPS=0 is ignored in
                                        that state; only a module power cycle clears it, so:
@@ -173,15 +174,16 @@ def main():
     reply = at("AT+CGPS?")
     log(f"NMEA port silent; AT+CGPS? -> {reply or 'no answer'}")
     if "+CGPS: 0" in reply:
-        log("engine off - starting it")
-        log(f"AT+CGPS=1 -> {at('AT+CGPS=1', 6) or 'no answer'}")
-        time.sleep(6)
+        # Through the unit rather than a bare AT+CGPS=1: 4g-gps-enable.py also gives
+        # the engine the time, and knows about the module's boot event.
+        log("engine off - restarting uconsole-4g-gps to start it")
+        rc = systemctl("restart", "uconsole-4g-gps", timeout=440)
         n = nmea_bytes()
         if n:
-            log(f"NMEA back ({n} bytes in 8 s) - restarting gpsd")
+            log(f"NMEA back ({n} bytes in 8 s; uconsole-4g-gps restart exit {rc}) - restarting gpsd")
             systemctl("restart", "gpsd")
             return 0
-        log("still silent after the start")
+        log(f"still silent after the start (uconsole-4g-gps restart exit {rc})")
 
     rec = load()
     interval = min(BASE_INTERVAL * 2 ** rec.get("failures", 0), MAX_INTERVAL)

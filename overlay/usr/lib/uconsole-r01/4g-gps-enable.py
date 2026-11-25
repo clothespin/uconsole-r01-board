@@ -14,6 +14,26 @@ Things this modem does that the usual recipes miss:
   afterwards brought it back.  XTRA on or off made no difference.  So this
   script waits for that boot output to end before it starts the engine, and it
   keeps AT+CGPSAUTO at 0, because an auto-started session always predates it.
+* The module never tells its GNSS engine the time.  Measured 2026-11-25 in the
+  firmware's own trace (DIAG F3 messages): GPS week 65535, time source 255 and
+  no time estimate offered - at session start after a module power-up, after a
+  successful XTRA download, after AT+CGPSCOLD, after AT+CHTPUPDATE, and with the
+  modem clock (AT+CCLK) correct.  With an almanac for 30 of 32 satellites stored, the engine's list of
+  usable satellites was empty and every constellation was in BLIND_SEARCH, an
+  unassisted search.
+  ``AT+CGPSXTRATIME=0,"YYYY/MM/DD,hh:mm:ss"`` (UTC, exactly two arguments; the
+  SIMCom manuals do not document it) does give it one: week 2446, uncertainty
+  6 s, source 2, accepted with the engine running or stopped.  It is refused
+  with "Invalid parameter" while AT+CGPSXE is 0 or AT+CGPSXDAUTO is 1, so this
+  script keeps them at 1 and 0.  The time comes from the system clock when NTP
+  has set it, else from the modem's network time; with neither there is nothing
+  to give, and uconsole-gnss-watch asks again (``--time``) until there is.
+* XTRA orbit data cannot be delivered on this firmware (LE20B04SIM7600G22).
+  AT+CGPSXD=0 answers ``+CGPSXD: 0`` and only stores the file in the module's
+  file system; nothing hands it to the engine, with AT+CGPSXDAUTO 0 or 1, at
+  download or at session start.  ``AT+CGPSXTRADATA?`` sends part 1 of 7 and then
+  hangs the whole AT processor until the module is restarted.  So nothing here
+  downloads it.  (docs/13-gps-gnss.md has the traces.)
 * NMEA flowing is not evidence that the engine runs: the boot output above, and
   a stopped engine, both produce empty GGA/RMC.  Silence is the abnormal state.
 * The ports are the udev names /dev/sim7600/at and /dev/sim7600/nmea, which
@@ -25,14 +45,20 @@ Things this modem does that the usual recipes miss:
 GNSS is off after every modem power cycle, and the modem is power-cycled on
 each boot and on every redial, so this runs after uconsole-4g-data.
 
+With ``--time`` it only gives the engine the time, if this module session has
+not had it yet (exit 0: given now or earlier, 1: not possible yet).
+
 Exit 0: engine running and NMEA flowing.  Exit 1: no AT port, or no NMEA after
 the start.  Exit 2: wedged (engine on, port silent) - needs a module power cycle,
 which uconsole-gnss-recover.service does.
 """
+import calendar
 import fcntl
 import os
 import pathlib
+import re
 import select
+import subprocess
 import sys
 import termios
 import time
@@ -94,6 +120,8 @@ def cmd(fd, text, timeout=1.5):
 # udev names (70-uconsole-4g.rules): USB product id + interface number, never ttyUSB<n>.
 AT_PORT = "/dev/sim7600/at"
 NMEA_PORT = "/dev/sim7600/nmea"
+# "<module session> <time given> <source>": which module session has the time.
+TIME_RECORD = "/run/uconsole-4g/gnss-time"
 
 
 def open_at():
@@ -142,12 +170,60 @@ def count_nmea(at_fd, seconds=6, backlog=2.0):
     return got
 
 
-def module_age():
-    """Seconds since the module enumerated: udev created the NMEA node then."""
+_module_start = 0.0
+
+
+def module_start():
+    """When the module enumerated, in CLOCK_MONOTONIC seconds; 0.0 if it is absent.
+
+    That is the moment udev set up the NMEA node (USEC_INITIALIZED), which also
+    identifies the module session.  Not the node's ctime: gpsd's start moves it
+    (measured 2026-11-25: 15:46:13 became 15:48:57, a second after gpsd started),
+    which made a module of 160 s look newborn."""
+    global _module_start
+    if _module_start:
+        return _module_start
     try:
-        return time.time() - os.stat(os.path.realpath(NMEA_PORT)).st_ctime
+        out = subprocess.run(["udevadm", "info", "-q", "property", "-n", NMEA_PORT],
+                             capture_output=True, text=True, timeout=10).stdout
+    except (OSError, subprocess.SubprocessError):
+        out = ""
+    m = re.search(r"^USEC_INITIALIZED=(\d+)$", out, re.M)
+    if m:
+        _module_start = int(m.group(1)) / 1e6
+    else:
+        try:    # no udev record: the node's ctime is the next best thing
+            since = time.time() - os.stat(os.path.realpath(NMEA_PORT)).st_ctime
+            _module_start = time.clock_gettime(time.CLOCK_MONOTONIC) - since
+        except OSError:
+            return 0.0
+    return _module_start
+
+
+def module_age():
+    """Seconds since the module enumerated."""
+    start = module_start()
+    return time.clock_gettime(time.CLOCK_MONOTONIC) - start if start else 0.0
+
+
+def session_id():
+    """Names this module session in TIME_RECORD: boot + enumeration time in microseconds."""
+    start = module_start()
+    if not start:
+        return ""
+    try:
+        boot = pathlib.Path("/proc/sys/kernel/random/boot_id").read_text().strip()
     except OSError:
-        return 0.0
+        boot = "?"
+    return f"{boot}/{int(start * 1e6)}"
+
+
+def time_given():
+    """True if the engine of this module session has already been given the time."""
+    try:
+        return pathlib.Path(TIME_RECORD).read_text().split()[0] == session_id() != ""
+    except (OSError, IndexError):
+        return False
 
 
 def wait_boot_output_end(at_fd):
@@ -182,6 +258,58 @@ def wait_boot_output_end(at_fd):
         os.close(nfd)
 
 
+def utc_now(fd):
+    """(struct_time in UTC, where it came from), or (None, why not).
+
+    Only a clock that something has set counts: the engine is told this time is
+    good to 3.5 s, and plans its search around it."""
+    try:
+        synced = subprocess.run(
+            ["timedatectl", "show", "-p", "NTPSynchronized", "--value"],
+            capture_output=True, text=True, timeout=10).stdout.strip()
+    except (OSError, subprocess.SubprocessError):
+        synced = ""
+    if synced == "yes":
+        return time.gmtime(), "system clock, NTP-synchronised"
+    # Network time in the modem: +CCLK: "yy/MM/dd,hh:mm:ss+zz", local time, zz in
+    # quarter hours.  Year 80 is the module's clock after it lost VBAT, not a time.
+    m = re.search(r'\+CCLK: "(\d\d)/(\d\d)/(\d\d),(\d\d):(\d\d):(\d\d)([+-]\d\d)"',
+                  cmd(fd, "AT+CCLK?", 2.0))
+    if m:
+        yy, mo, dd, hh, mi, ss, tz = (int(x) for x in m.groups())
+        if 25 <= yy < 80:
+            local = calendar.timegm((2000 + yy, mo, dd, hh, mi, ss))
+            return time.gmtime(local - tz * 900), "modem clock (network time)"
+    return None, "system clock is not NTP-synchronised and the modem clock is not set"
+
+
+def give_time(fd):
+    """Tell the GNSS engine what time it is (see the module docstring)."""
+    for query, want, fix in (("AT+CGPSXE?", "+CGPSXE: 1", "AT+CGPSXE=1"),
+                             ("AT+CGPSXDAUTO?", "+CGPSXDAUTO: 0", "AT+CGPSXDAUTO=0")):
+        if want not in cmd(fd, query, 2.0):
+            print(f"{fix} ->", cmd(fd, fix, 3.0).strip().split("\n")[-1])
+    now, source = utc_now(fd)
+    if now is None:
+        print(f"warning: no time given to the GNSS engine: {source}", file=sys.stderr)
+        return False
+    stamp = time.strftime("%Y/%m/%d,%H:%M:%S", now)
+    reply = cmd(fd, f'AT+CGPSXTRATIME=0,"{stamp}"', 4.0)
+    last = [ln.strip() for ln in reply.splitlines() if ln.strip() and not ln.startswith("$")][-1:]
+    if "OK" in last:
+        print(f"time given to the GNSS engine: {stamp} UTC ({source})")
+        try:
+            record = pathlib.Path(TIME_RECORD)
+            record.parent.mkdir(parents=True, exist_ok=True)
+            record.write_text(f"{session_id()} {stamp} {source}\n")
+        except OSError as exc:
+            print(f"warning: cannot write {TIME_RECORD}: {exc}", file=sys.stderr)
+        return True
+    print(f"warning: the modem refused the time {stamp} UTC ({source}): {' '.join(last) or 'no reply'}",
+          file=sys.stderr)
+    return False
+
+
 def take_at_lock(seconds=20):
     """Serialise with at.sh and anything else that speaks AT on the modem."""
     run_dir = pathlib.Path("/run/lock")
@@ -198,7 +326,24 @@ def take_at_lock(seconds=20):
             time.sleep(0.2)
 
 
+def time_only():
+    """--time: give the engine the time if this module session has not had it."""
+    if time_given():
+        return 0
+    lock = take_at_lock()  # noqa: F841 - held until exit
+    fd = open_at()
+    if fd is None:
+        print(f"{AT_PORT} does not answer - module off?", file=sys.stderr)
+        return 1
+    try:
+        return 0 if give_time(fd) else 1
+    finally:
+        os.close(fd)
+
+
 def main():
+    if sys.argv[1:] == ["--time"]:
+        return time_only()
     lock = take_at_lock()  # noqa: F841 - held until exit
     # The unit is ordered after uconsole-4g-data, but that guarantee is only as good as the
     # power unit: on 2026-11-23 22:57 the power unit was restarted underneath, data was
@@ -248,11 +393,9 @@ def main():
             print("warning: receiver did not report +CGPS: 1,1 - it may not be searching",
                   file=sys.stderr)
         print(f"CGPSINFOCFG=1,{MASK} ->", cmd(fd, f"AT+CGPSINFOCFG=1,{MASK}", 3.0).strip().split("\n")[-1])
-        # XTRA/AGPS: with a marginal antenna, assisted ephemeris at least removes
-        # the long search tail (manual 17.2.13/17.2.15; needs the APN, i.e. the
-        # data link, and quietly does nothing when it is down).
-        for c in ("AT+CGPSXE=1", "AT+CGPSXDAUTO=1"):
-            print(f"{c} ->", cmd(fd, c, 2.0).strip().split("\n")[-1])
+        # Every start, and also for an engine found running: it costs one command,
+        # and without it the engine can only search blind.
+        give_time(fd)
         count = count_nmea(fd)
         age = module_age()
         if count and age < BOOT_SETTLE_MAX:
