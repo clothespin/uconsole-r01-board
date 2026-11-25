@@ -1,38 +1,60 @@
-# SIM7600G-H on the uConsole 4G board (VID 1e0e).
+# Names for the serial ports of the SIM7600G-H on the uConsole 4G board (USB 1e0e), and for USB GNSS
+# receivers.  Every script and unit uses these names; none may use a kernel ttyUSB<n> name, and
+# tests/run-tests.sh (scripts/check-device-names.sh) fails the build if one does.
 #
-# The ttyUSB index is assigned in bind order and it *has* moved under us: the
-# same GNSS NMEA stream appeared as ttyUSB1, ttyUSB3 and ttyUSB4 across
-# re-enumerations while /run/uconsole-4g/nmea-device still named the old node,
-# so any measurement that hardcodes an index is worthless.
+#   /dev/sim7600/at     AT commands             /dev/sim7600/nmea   the GNSS NMEA stream
+#   /dev/sim7600/modem  second AT/PPP port      /dev/sim7600/diag   Qualcomm DIAG (QCDM)
+#   /dev/sim7600/audio  PCM voice               /dev/gnss-usb       an external USB GNSS receiver
 #
-# bInterfaceNumber identifies the *function*, so these rules name the ports by
-# what they are.  Note the ENV{} form: idVendor lives on the USB device node and
-# bInterfaceNumber on the interface node, and multiple ATTRS{} in one rule must
-# all match the *same* parent - which they never do here.  udev has already
-# copied both into ID_VENDOR_ID and ID_USB_INTERFACE_NUM by the time these run.
+# Why: the kernel hands out ttyUSB numbers in bind order, and a port still held open across a
+# re-enumeration keeps its number, so the same function has come back as ttyUSB1, ttyUSB3 and
+# ttyUSB4, and hours of measurements were taken on the wrong port (AGENTS.md, "Device nodes get a
+# name we chose").
 #
-# SIMCom's layout on this firmware, confirmed by probing each node:
-#   00 DIAG  01 NMEA(aux, silent)  02 AT  03 NMEA(live)  04 NMEA(main, silent)
-# The interface numbers do NOT match the naming in SIMCom's own documentation: on
-# this unit the NMEA stream is carried on interface 03, and interfaces 01 and 04
-# produce no sentences at all (measured 2026-11-22 07:31, 20 s each).  gpsd is
-# therefore pointed at the stream by content (gpsd-device.sh -> portfind.py), not
-# by the interface number.
-ACTION=="add|change", SUBSYSTEM=="tty", ENV{ID_VENDOR_ID}=="1e0e", ENV{ID_USB_INTERFACE_NUM}=="00", SYMLINK+="ttyUSB-diag"
-ACTION=="add|change", SUBSYSTEM=="tty", ENV{ID_VENDOR_ID}=="1e0e", ENV{ID_USB_INTERFACE_NUM}=="01", SYMLINK+="ttyUSB-nmea2"
-ACTION=="add|change", SUBSYSTEM=="tty", ENV{ID_VENDOR_ID}=="1e0e", ENV{ID_USB_INTERFACE_NUM}=="02", SYMLINK+="ttyUSB-at"
-ACTION=="add|change", SUBSYSTEM=="tty", ENV{ID_VENDOR_ID}=="1e0e", ENV{ID_USB_INTERFACE_NUM}=="03", SYMLINK+="ttyUSB-modem"
-ACTION=="add|change", SUBSYSTEM=="tty", ENV{ID_VENDOR_ID}=="1e0e", ENV{ID_USB_INTERFACE_NUM}=="04", SYMLINK+="ttyUSB-nmea", GROUP="uucp", MODE="0660", TAG+="systemd", ENV{SYSTEMD_WANTS}+="uconsole-gnss-accept.service"
+# A port's function is fixed by the USB product id - the firmware personality, set with
+# AT+CUSBPIDSWITCH - together with the interface number; the interface number alone means nothing.
+# The rules before 2026-11-25 keyed on the interface number only.  They were written for the
+# factory 9001 layout, and when the module was switched to 9011 every name silently moved to a
+# different function: the old "-nmea" link was the AT port and "-modem" carried the NMEA stream.  So
+# every rule here names its product id, and a personality without rules gets no names - a missing
+# /dev/sim7600/nmea is a loud failure, a wrong one is the silent kind.
+#
+# udev copies idVendor/idProduct (device node) and bInterfaceNumber (interface node) into
+# ID_VENDOR_ID, ID_MODEL_ID and ID_USB_INTERFACE_NUM (60-serial.rules, usb_id) before this file
+# runs; matching those ENV keys avoids the ATTRS{} trap where every ATTRS{} in one rule must match
+# the same parent device.
 
-# Any USB GNSS receiver (u-blox et al enumerate as ttyACM) is graded as soon as it
-# appears: plug it in and /var/log/gnss-accept.log says whether it works.
+# 1e0e:9011 - ClockworkPi RNDIS, the release personality.  if00/if01 are RNDIS (usb0).
+# Measured 2026-11-25 on two enumerations (06:31 and 06:37), each port addressed by interface:
+#   if02 diag   answers a QCDM version request in QCDM framing (13 ... 7e, a "bad command" echo)
+#   if03 nmea   carried $GPGGA while +CGPS: 1,1 (4138 bytes in 3 s)
+#   if04 at     AT -> OK
+#   if05 modem  AT -> OK as well; SIMCom's PPP data port, unused because 9011 needs no PPP
+#   if06 audio  no reply to AT; SIMCom's PCM voice port
+ACTION=="add|change", SUBSYSTEM=="tty", ENV{ID_VENDOR_ID}=="1e0e", ENV{ID_MODEL_ID}=="9011", ENV{ID_USB_INTERFACE_NUM}=="02", SYMLINK+="sim7600/diag", TAG+="systemd"
+ACTION=="add|change", SUBSYSTEM=="tty", ENV{ID_VENDOR_ID}=="1e0e", ENV{ID_MODEL_ID}=="9011", ENV{ID_USB_INTERFACE_NUM}=="03", SYMLINK+="sim7600/nmea", TAG+="systemd", ENV{SYSTEMD_WANTS}+="uconsole-gnss-accept.service"
+ACTION=="add|change", SUBSYSTEM=="tty", ENV{ID_VENDOR_ID}=="1e0e", ENV{ID_MODEL_ID}=="9011", ENV{ID_USB_INTERFACE_NUM}=="04", SYMLINK+="sim7600/at", TAG+="systemd"
+ACTION=="add|change", SUBSYSTEM=="tty", ENV{ID_VENDOR_ID}=="1e0e", ENV{ID_MODEL_ID}=="9011", ENV{ID_USB_INTERFACE_NUM}=="05", SYMLINK+="sim7600/modem", TAG+="systemd"
+ACTION=="add|change", SUBSYSTEM=="tty", ENV{ID_VENDOR_ID}=="1e0e", ENV{ID_MODEL_ID}=="9011", ENV{ID_USB_INTERFACE_NUM}=="06", SYMLINK+="sim7600/audio", TAG+="systemd"
+
+# 1e0e:9001 - the factory QMI personality.  Only the AT port is named: its interface (02) was
+# probed under 9001 on 2026-11-22, and it is what a module that has fallen back to 9001 needs to be
+# switched back (docs/12-4g-modem.md: AT+CUSBPIDSWITCH=9011,1,1).  The 9001 NMEA interface was
+# never established - the 2026-11-22 probe and SIMCom's documentation disagree - so it gets no name.
+ACTION=="add|change", SUBSYSTEM=="tty", ENV{ID_VENDOR_ID}=="1e0e", ENV{ID_MODEL_ID}=="9001", ENV{ID_USB_INTERFACE_NUM}=="02", SYMLINK+="sim7600/at", TAG+="systemd"
+
+# Any USB GNSS receiver (u-blox et al enumerate as ttyACM) is graded as soon as it appears: plug it
+# in and /var/log/gnss-accept.log says whether it works.
 ACTION=="add", SUBSYSTEM=="tty", KERNEL=="ttyACM[0-9]*", TAG+="systemd", ENV{SYSTEMD_WANTS}+="uconsole-gnss-accept.service"
 
-# USB GNSS receivers.  The rule above only catches ttyACM; most cheap receivers
-# hang off a USB-serial bridge and appear as ttyUSB, so a receiver plugged in that
-# way would never be graded.  These are the two chip IDs that cover nearly all of
-# them (u-blox native, and the CP210x bridge used by most u-blox/SiRF pucks); add
-# your own with `lsusb` if it differs.  No gpsd override is set automatically -
-# point /etc/uconsole-r01/gps-device at /dev/ttyUSB-gps once you know it works.
-ACTION=="add", SUBSYSTEM=="tty", ATTRS{idVendor}=="1546", SYMLINK+="ttyUSB-gps", TAG+="systemd", ENV{SYSTEMD_WANTS}+="uconsole-gnss-accept.service"
-ACTION=="add", SUBSYSTEM=="tty", ATTRS{idVendor}=="10c4", ATTRS{idProduct}=="ea60", SYMLINK+="ttyUSB-gps", TAG+="systemd", ENV{SYSTEMD_WANTS}+="uconsole-gnss-accept.service"
+# /dev/gnss-usb: an external USB GNSS receiver, by vendor (u-blox, Garmin, OpenMoko/open-hardware
+# sticks), by the CP210x bridge most u-blox/SiRF pucks use, or by a product string that says
+# GPS/GNSS/u-blox.  Generic bridges (FTDI, Prolific, CH340) are not matched unless their product
+# string names a GPS, because those chips are also console cables.  gpsd-device.sh prefers this
+# receiver over the modem's; one receiver at a time.
+ACTION=="add|change", SUBSYSTEM=="tty", ENV{ID_VENDOR_ID}=="1e0e", GOTO="uconsole_gnss_usb_end"
+ACTION=="add|change", SUBSYSTEM=="tty", ENV{ID_BUS}!="usb", GOTO="uconsole_gnss_usb_end"
+ACTION=="add|change", SUBSYSTEM=="tty", ENV{ID_VENDOR_ID}=="1546|091e|1d50", SYMLINK+="gnss-usb", TAG+="systemd", ENV{SYSTEMD_WANTS}+="uconsole-gnss-accept.service", GOTO="uconsole_gnss_usb_end"
+ACTION=="add|change", SUBSYSTEM=="tty", ENV{ID_VENDOR_ID}=="10c4", ENV{ID_MODEL_ID}=="ea60", SYMLINK+="gnss-usb", TAG+="systemd", ENV{SYSTEMD_WANTS}+="uconsole-gnss-accept.service", GOTO="uconsole_gnss_usb_end"
+ACTION=="add|change", SUBSYSTEM=="tty", ENV{ID_MODEL}=="*[Gg][Pp][Ss]*|*[Gg][Nn][Ss][Ss]*|*[Uu]-[Bb][Ll][Oo][Xx]*", SYMLINK+="gnss-usb", TAG+="systemd", ENV{SYSTEMD_WANTS}+="uconsole-gnss-accept.service"
+LABEL="uconsole_gnss_usb_end"

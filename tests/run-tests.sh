@@ -148,6 +148,20 @@ else
   skipit "T6 ExecStart check (no provisioned rootfs with a pacman db at $prov)"
 fi
 
+# --- T7: device names ---------------------------------------------------------------------------
+if out=$("$repo/scripts/check-device-names.sh" 2>&1); then
+  ok "T7 device names: overlay/ addresses no port by a ttyUSB/ttyACM number"
+else
+  bad "T7 device names: overlay/ uses an enumeration-order or retired tty name"; echo "$out"
+fi
+mkdir -p "$work/names"
+printf 'NMEA=/dev/ttyUSB3\n' > "$work/names/planted.sh"
+if "$repo/scripts/check-device-names.sh" "$work/names" >/dev/null 2>&1; then
+  bad "T7 device names: a planted /dev/ttyUSB3 was not caught (check is not checking anything)"
+else
+  ok "T7 device names: a planted /dev/ttyUSB3 is refused"
+fi
+
 echo
 echo "run-tests: $pass passed, $fail failed, $skip skipped"
 [ "$fail" -eq 0 ]

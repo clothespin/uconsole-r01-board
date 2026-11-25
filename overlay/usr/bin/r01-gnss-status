@@ -19,26 +19,13 @@ import sys
 import time
 
 LOG = "/var/log/gnss.log"
-STATE = "/run/uconsole-4g/nmea-device"
+NMEA = "/dev/sim7600/nmea"   # udev name (70-uconsole-4g.rules): product id + interface
 
 
 def nmea_dev():
-    try:
-        dev = open(STATE).read().strip()
-        if dev:
-            return dev
-    except OSError:
-        pass
-    # udev names the GNSS port by interface function; the index fallback is only
-    # for a re-enumerated module whose links have not been created yet.
-    for cand in ("/dev/ttyUSB-nmea", "/dev/ttyUSB-nmea2"):
-        if os.path.exists(cand):
-            return cand
-    for i in range(1, 5):
-        p = f"/dev/ttyUSB{i}"
-        if os.path.exists(p):
-            return p
-    return None
+    # No fallback: a missing name means the module is off or in another personality, and
+    # reading some other ttyUSB instead is how hours of zeros were logged on 2026-11-22.
+    return NMEA if os.path.exists(NMEA) else None
 
 
 def sample(dev, seconds):

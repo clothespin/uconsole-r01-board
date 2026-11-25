@@ -62,6 +62,7 @@ log "start: $(AT AT+CGPS=1 6)"
 log "infocfg: $(AT AT+CGPSINFOCFG=1,255 3)"
 
 log "sampling ${SAMPLE}s"
-PORT=$(python3 /usr/lib/uconsole-r01/portfind.py --nmea) || { log "no nmea port"; exit 1; }
+PORT=/dev/sim7600/nmea
+[ -c "$PORT" ] || { log "no $PORT"; exit 1; }
 python3 /usr/lib/uconsole-r01/gnss-sample.py "$PORT" "$SAMPLE"
 log "done"

@@ -2,8 +2,9 @@
 # is plugged in: gpsd is restarted, and its ExecStartPre (gpsd-device.sh) prefers
 # the USB device over the modem's NMEA port.
 #
-# Matching mirrors gps-usb-scan.sh: known GNSS vendors only, so the console
-# cables and the modem's own ports are never mistaken for a receiver.
+# Matching is the vendor half of the /dev/gnss-usb rule in 70-uconsole-4g.rules:
+# known GNSS vendors only, so the console cables and the modem's own ports are
+# never mistaken for a receiver.
 ACTION=="add", SUBSYSTEM=="tty", ATTRS{idVendor}=="1546", RUN+="/bin/systemctl --no-block try-restart gpsd.service"
 ACTION=="add", SUBSYSTEM=="tty", ATTRS{idVendor}=="091e", RUN+="/bin/systemctl --no-block try-restart gpsd.service"
 ACTION=="add", SUBSYSTEM=="tty", ATTRS{idVendor}=="1d50", RUN+="/bin/systemctl --no-block try-restart gpsd.service"

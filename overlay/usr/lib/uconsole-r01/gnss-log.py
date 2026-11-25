@@ -18,7 +18,7 @@ import time
 import tty
 
 LOG = pathlib.Path("/var/log/gnss.log")
-STATE = pathlib.Path("/run/uconsole-4g/nmea-device")
+NMEA = "/dev/sim7600/nmea"    # udev name (70-uconsole-4g.rules)
 MAX = 8 * 1024 * 1024
 
 
@@ -49,12 +49,16 @@ def main():
     fd = None
     dev = None
     while True:
-        # the port is discovered at runtime; follow it if it changes (redial)
-        want = STATE.read_text().strip() if STATE.exists() else None
+        # The name stays, the node behind it changes on every re-enumeration (redial,
+        # power cycle): follow the node, and reopen when the name moves.
+        want = os.path.realpath(NMEA) if os.path.exists(NMEA) else None
         if want is None:
+            if fd is not None:
+                os.close(fd)
+                fd, dev = None, None
             time.sleep(5)
             continue
-        if want != dev:
+        if want != dev or fd is None:
             if fd is not None:
                 os.close(fd)
                 fd = None
@@ -74,10 +78,12 @@ def main():
         try:
             data = os.read(fd, 8192)
         except OSError:
-            os.close(fd)
-            fd = None
-            continue
+            data = b""
         if not data:
+            # EOF or an error: the module left USB.  Reopen through the name.
+            os.close(fd)
+            fd, dev = None, None
+            time.sleep(2)
             continue
         stamp = time.strftime("%Y-%m-%dT%H:%M:%S")
         for line in data.decode("ascii", "replace").replace("\r", "").split("\n"):

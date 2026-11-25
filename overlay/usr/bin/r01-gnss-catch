@@ -10,27 +10,14 @@ the module in the state where it claims +CGPS: 1,1 and searches nothing.
 """
 import os
 import select
-import subprocess
 import sys
 import termios
 import time
 import tty
 
-STATE = "/run/uconsole-4g/nmea-device"
-
-
-def resolve(kind, fallback):
-    """udev names go stale whenever the modem re-enumerates; ask portfind."""
-    try:
-        out = subprocess.check_output(
-            ["/usr/bin/python3", "/usr/lib/uconsole-r01/portfind.py", f"--{kind}"],
-            text=True, stderr=subprocess.DEVNULL).strip()
-    except (OSError, subprocess.CalledProcessError):
-        return fallback
-    return out or fallback
-
-
-AT = resolve("at", "/dev/ttyUSB-at")
+# udev names (70-uconsole-4g.rules): product id + interface number, never ttyUSB<n>.
+AT = "/dev/sim7600/at"
+NMEA = "/dev/sim7600/nmea"
 
 
 def open_port(path, rw=False):
@@ -56,6 +43,10 @@ def ask(fd, cmd, wait=2.0):
 
 def main():
     seconds = int(sys.argv[1]) if len(sys.argv) > 1 else 60
+    for dev in (AT, NMEA):
+        if not os.path.exists(dev):
+            print(f"{dev} missing - module off, or not in the 1e0e:9011 personality", file=sys.stderr)
+            return 1
     at = open_port(AT, rw=True)
 
     state = ask(at, "AT+CGPS?")
@@ -68,15 +59,9 @@ def main():
         print(f"engine: {engine}", flush=True)
         ask(at, "AT+CGPSINFOCFG=1,255", 2)
 
-    dev = open(STATE).read().strip() if os.path.exists(STATE) else resolve("nmea", "/dev/ttyUSB-nmea2")
-    if not os.path.exists(dev):
-        dev = resolve("nmea", "/dev/ttyUSB-nmea2")
-    if not os.path.exists(dev):
-        print(f"{dev} missing", file=sys.stderr)
-        return 1
-    print(f"reading {dev} for {seconds}s", flush=True)
+    print(f"reading {NMEA} ({os.path.realpath(NMEA)}) for {seconds}s", flush=True)
 
-    fd = open_port(dev)
+    fd = open_port(NMEA)
     buf, end, mark = b"", time.time() + seconds, time.time() + 5
     sentences, gsv, sats = 0, 0, {}
     while time.time() < end:

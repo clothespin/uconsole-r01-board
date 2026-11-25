@@ -23,8 +23,7 @@ STAMP=/run/uconsole-4g-watchdog.last
 STATUS=/run/uconsole-4g/status
 DEV=usb0
 PROBE=8.8.8.8                  # only used when the module's gateway is unknown
-AT_PORT=$(/usr/bin/python3 /usr/lib/uconsole-r01/portfind.py --at 2>/dev/null)
-[ -n "$AT_PORT" ] || AT_PORT=/dev/ttyUSB-at   # udev name, may be stale
+AT_PORT=/dev/sim7600/at        # udev name (70-uconsole-4g.rules)
 
 log() { logger -t 4g-watchdog -- "$*"; }
 

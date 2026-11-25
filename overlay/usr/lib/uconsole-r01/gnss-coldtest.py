@@ -41,7 +41,7 @@ def ask(fd, cmd, wait=3.0):
 
 
 def main():
-    fd = raw("/dev/ttyUSB-at")
+    fd = raw("/dev/sim7600/at")
     say("CGPS?    ->", ask(fd, "AT+CGPS?"))
     say("CGPS=0   ->", ask(fd, "AT+CGPS=0", 6))
     say("CGPS?    ->", ask(fd, "AT+CGPS?"))

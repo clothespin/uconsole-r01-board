@@ -2,7 +2,7 @@
 """GNSS supervision: one process, watching gpsd instead of the serial port.
 
 Why not read the tty directly: gpsd owns the NMEA port and refuses to start when
-something else already has it ("SER: /dev/ttyUSB4 already opened by another
+something else already has it ("SER: <port> already opened by another
 process"), and two readers of one NMEA stream interleave and lose sentences.
 gpsd is therefore the single consumer, and everything else asks it — which is
 what this does, via `gpspipe -w`.

@@ -8,8 +8,7 @@
 # the act of measuring cannot change the state being measured.
 set -u
 LOG=/var/log/gnss-bisect.log
-resolve() { /usr/bin/python3 /usr/lib/uconsole-r01/portfind.py "--$1" 2>/dev/null || true; }
-NMEA=$(resolve nmea); [ -n "$NMEA" ] || NMEA=/dev/ttyUSB-nmea
+NMEA=/dev/sim7600/nmea   # udev name (70-uconsole-4g.rules)
 
 say() { echo "$(date -Is) $*" | tee -a "$LOG" >&2; }
 
@@ -69,7 +68,7 @@ sample after-data-unit 20
 say "step 3: the watchdog's reset (AT+CFUN=1,1)"
 timeout 20 python3 - <<'PY' >>"$LOG" 2>&1
 import os, select, termios, time, tty
-fd = os.open("/dev/ttyUSB-at", os.O_RDWR | os.O_NOCTTY | os.O_NONBLOCK)
+fd = os.open("/dev/sim7600/at", os.O_RDWR | os.O_NOCTTY | os.O_NONBLOCK)
 tty.setraw(fd)
 a = termios.tcgetattr(fd)
 a[2] = (a[2] & ~termios.CSIZE) | termios.CS8 | termios.CLOCAL | termios.CREAD

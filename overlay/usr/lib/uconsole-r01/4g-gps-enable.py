@@ -1,21 +1,20 @@
 #!/usr/bin/env python3
-"""Start the SIM7600's GNSS engine and note which port its NMEA comes out on.
+"""Start the SIM7600's GNSS engine and check that NMEA arrives on /dev/sim7600/nmea.
 
 Two things this modem does that the usual recipes miss:
 
 * ``AT+CGPS=1,1`` answers ERROR on this firmware - the engine is already on
   (``AT+CGPS?`` -> ``+CGPS: 1,1``) but it emits *nothing*.  What actually starts
   the stream is ``AT+CGPSINFOCFG=1,<mask>``: fix-interval 1 s, NMEA mask.
-* The NMEA does not appear on the "NMEA" USB interface people expect
-  (``/dev/ttyUSB1``, which stays silent).  It comes out on ``/dev/ttyUSB3`` on
-  this build.  Rather than hard-code that, this script probes every ttyUSB node
-  for ``$`` sentences after enabling and records the winner in
-  ``/run/uconsole-4g/nmea-device`` for gpsd to read.
+* The ports are the udev names /dev/sim7600/at and /dev/sim7600/nmea, which
+  70-uconsole-4g.rules derives from the USB product id and interface number.
+  This script used to probe every ttyUSB node (writing AT to each) and record a
+  winner in a state file under /run/uconsole-4g; that record went stale on every
+  re-enumeration, and the probing is gone with it.
 
 GNSS is off after every modem power cycle, and the modem is power-cycled on
 each boot and on every redial, so this runs after uconsole-4g-data.
 """
-import glob
 import fcntl
 import os
 import pathlib
@@ -25,7 +24,6 @@ import termios
 import time
 import tty
 
-STATE = "/run/uconsole-4g/nmea-device"
 # NMEA mask: GGA,RMC,GSV,GSA,VTG,PQXFI,GLGSV,GNGSA,GNGNS,GAGSV,BDGSA,BDGSV
 # (AT manual 17.2.16).  The default 255 omits the BeiDou and Galileo satellite
 # sentences, and a receiver that hears only BeiDou GEO satellites would then look
@@ -74,70 +72,49 @@ def cmd(fd, text, timeout=1.5):
     return buf.decode(errors="replace")
 
 
-STABLE_AT = "/dev/ttyUSB-at"
-STABLE_NMEA = "/dev/ttyUSB-nmea"
+# udev names (70-uconsole-4g.rules): USB product id + interface number, never ttyUSB<n>.
+AT_PORT = "/dev/sim7600/at"
+NMEA_PORT = "/dev/sim7600/nmea"
 
 
-def find_at_port():
-    # The udev name is authoritative (bInterfaceNumber 02); the probe below is
-    # only a fallback for a module whose layout differs.
-    if os.path.exists(STABLE_AT):
-        try:
-            fd = open_raw(STABLE_AT)
-            if "OK" in cmd(fd, "AT"):
-                return STABLE_AT, fd
-            os.close(fd)
-        except OSError:
-            pass
-    for dev in sorted(glob.glob("/dev/ttyUSB*")):
-        try:
-            fd = open_raw(dev)
-        except OSError:
-            continue
-        try:
-            if "OK" in cmd(fd, "AT"):
-                return dev, fd
-        except OSError:
-            pass
-        os.close(fd)
-    return None, None
+def open_at():
+    """The AT port, once it exists and answers; (None) while the module is still enumerating."""
+    if not os.path.exists(AT_PORT):
+        return None
+    try:
+        fd = open_raw(AT_PORT)
+    except OSError:
+        return None
+    try:
+        if "OK" in cmd(fd, "AT"):
+            return fd
+    except OSError:
+        pass
+    os.close(fd)
+    return None
 
 
-def find_nmea_port(at_port, at_fd, seconds=6):
-    # Prefer the named port, but never trust it blindly: a stale udev link or a
-    # module that answers on a different interface would otherwise be recorded as
-    # the NMEA source and every later reading would be garbage.
-    candidates = [d for d in [STABLE_NMEA, STABLE_NMEA + "2"]
-                  if d != at_port and os.path.exists(d)]
-    candidates += [d for d in sorted(glob.glob("/dev/ttyUSB*"))
-                   if d != at_port and d not in candidates]
-    fds = {}
-    for dev in candidates:
-        try:
-            fds[dev] = open_raw(dev)
-        except OSError:
-            continue
-    got = {d: 0 for d in fds}
+def count_nmea(at_fd, seconds=6):
+    """Sentences read from the NMEA port in a passive window (nothing is written to it)."""
+    try:
+        nfd = open_raw(NMEA_PORT)
+    except OSError:
+        return 0
+    got = 0
     end = time.time() + seconds
     while time.time() < end:
-        watch = list(fds.values()) + [at_fd]
-        r, _, _ = select.select(watch, [], [], 0.3)
+        r, _, _ = select.select([nfd, at_fd], [], [], 0.3)
         for fd in r:
             try:
                 data = os.read(fd, 8192)
             except OSError:
                 continue
-            # The AT port also carries NMEA once CGPSINFOCFG is on; never pick it,
-            # the dialer and gpsd both want it to stay clean. Just drain it.
-            if fd == at_fd:
-                continue
-            if b"$GP" in data or b"$GN" in data:
-                dev = [d for d, f in fds.items() if f == fd][0]
-                got[dev] = got.get(dev, 0) + data.count(b"$GP") + data.count(b"$GN")
-    for fd in fds.values():
-        os.close(fd)
-    best = max(got, key=got.get)
-    return (best, got[best]) if got[best] else (None, 0)
+            # The AT port also carries NMEA once CGPSINFOCFG is on; drain it so the
+            # next AT reply is not buried, but count only the NMEA port.
+            if fd == nfd:
+                got += data.count(b"$GP") + data.count(b"$GN")
+    os.close(nfd)
+    return got
 
 
 def take_at_lock(seconds=20):
@@ -164,16 +141,16 @@ def main():
     # red line in the login panel for the rest of the boot.  Wait for the port instead.
     deadline = time.time() + float(os.environ.get("GPS_AT_WAIT", "90"))
     while True:
-        at_port, fd = find_at_port()
+        fd = open_at()
         if fd is not None or time.time() > deadline:
             break
         time.sleep(2)
     if fd is None:
-        print("no AT port answered within 90 s - is the modem enumerated?", file=sys.stderr)
+        print(f"{AT_PORT} did not answer within 90 s - module off, or not in the 1e0e:9011 personality?",
+              file=sys.stderr)
         return 1
     try:
-        print(f"AT on {at_port}")
-        os.mkdir("/run/uconsole-4g") if not os.path.isdir("/run/uconsole-4g") else None
+        print(f"AT on {AT_PORT} ({os.path.realpath(AT_PORT)})")
         state = cmd(fd, "AT+CGPS?").strip().replace("\r", " ").replace("\n", " ")
         print("CGPS? ->", state)
         # Start the engine only if it is not already running, and never as a
@@ -197,19 +174,18 @@ def main():
         # data link, and quietly does nothing when it is down).
         for c in ("AT+CGPSXE=1", "AT+CGPSXDAUTO=1"):
             print(f"{c} ->", cmd(fd, c, 2.0).strip().split("\n")[-1])
-        dev, count = find_nmea_port(at_port, fd)
-        if dev is None:
-            print("no NMEA sentences on any ttyUSB port", file=sys.stderr)
+        count = count_nmea(fd)
+        if not count:
+            print(f"no NMEA sentences on {NMEA_PORT} ({os.path.realpath(NMEA_PORT)}) in 6 s",
+                  file=sys.stderr)
             return 1
-        print(f"NMEA on {dev} ({count} sentences in the probe window)")
+        print(f"NMEA on {NMEA_PORT} ({os.path.realpath(NMEA_PORT)}): {count} sentences in 6 s")
         # NMEA arriving is NOT evidence that the receiver works: with no antenna
         # (or a dead GNSS front end) the modem still emits $GPGGA with empty
         # fields and $GPRMC status V. Ask the modem what it can see.
         for q in ("AT+CGPSSTATUS", "AT+CGPSINFO", "AT+CGNSSINFO"):
             reply = cmd(fd, q, 1.5).strip().split("\n")
             print(f"  {q} -> {' | '.join(r for r in reply if r and not r.startswith('$'))}")
-        with open(STATE, "w") as fh:
-            fh.write(dev + "\n")
         return 0
     finally:
         os.close(fd)

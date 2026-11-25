@@ -11,7 +11,7 @@ duty-cycled or very weak reception rather than a dead input.  A multi-hour
 series separates "never" from "rarely, in bursts".
 
 Gpsd is the single reader of the NMEA port (two readers on one tty split the
-stream - measured: a second reader on /dev/ttyUSB-nmea saw 0 sentences while
+stream - measured: a second reader on the NMEA port saw 0 sentences while
 gpsd received the full stream).  So this tool talks to gpsd's control socket
 instead of opening the device.
 """

@@ -67,7 +67,8 @@ log "CGNSSMODE: $(AT 'AT+CGNSSMODE?' 3)"
 log "CGPSPMD: $(AT 'AT+CGPSPMD?' 3)"
 log "NMEA cfg: $(AT AT+CGPSINFOCFG=1,255 3)"
 
-PORT=$(python3 /usr/lib/uconsole-r01/portfind.py --nmea) || { log "no nmea port"; exit 1; }
+PORT=/dev/sim7600/nmea
+[ -c "$PORT" ] || { log "no $PORT"; exit 1; }
 log "sampling ${SAMPLE}s on $PORT"
 python3 /usr/lib/uconsole-r01/gnss-sample.py "$PORT" "$SAMPLE"
 log "done"

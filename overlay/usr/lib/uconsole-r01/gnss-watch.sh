@@ -7,9 +7,8 @@
 # timeline as the satellites.  Runs forever; nothing else needs to be running.
 set -u
 LOG=/var/log/gnss-watch.log
-resolve() { /usr/bin/python3 /usr/lib/uconsole-r01/portfind.py "--$1" 2>/dev/null || true; }
-NMEA=$(resolve nmea); [ -n "$NMEA" ] || NMEA=/dev/ttyUSB-nmea
-AT=$(resolve at); [ -n "$AT" ] || AT=/dev/ttyUSB-at
+NMEA=/dev/sim7600/nmea   # udev names (70-uconsole-4g.rules)
+AT=/dev/sim7600/at
 
 sample() {
 	cgps=$(timeout 6 python3 - "$AT" <<'PY' 2>/dev/null | tr -d '\r'
@@ -101,8 +100,6 @@ PYQ
 } >> "$LOG"
 
 while :; do
-	NMEA=$(resolve nmea); [ -n "$NMEA" ] || NMEA=/dev/ttyUSB-nmea
-	AT=$(resolve at); [ -n "$AT" ] || AT=/dev/ttyUSB-at
 	sample
 	sleep 12
 done

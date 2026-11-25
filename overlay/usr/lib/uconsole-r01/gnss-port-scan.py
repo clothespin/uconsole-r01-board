@@ -1,7 +1,7 @@
 #!/usr/bin/env python3
 """Count NMEA sentences (and GSV in particular) on one serial port for N seconds.
 
-    gnss-port-scan.py /dev/ttyUSB3 60
+    gnss-port-scan.py /dev/sim7600/nmea 60
 
 Prints one line: sentences / GSV count / the first GSV seen.  Used to prove
 whether a port is filtered or the receiver really is silent.

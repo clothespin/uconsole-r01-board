@@ -82,8 +82,7 @@ PY
 nmea_sats() { # count satellites with a signal in the next N seconds
     python3 - "${1:-25}" <<'PY'
 import os, select, sys, time
-from pathlib import Path
-dev = Path("/run/uconsole-4g/nmea-device").read_text().strip() if Path("/run/uconsole-4g/nmea-device").exists() else "/dev/ttyUSB3"
+dev = "/dev/sim7600/nmea"   # udev name (70-uconsole-4g.rules)
 secs = float(sys.argv[1])
 fd = os.open(dev, os.O_RDONLY | os.O_NOCTTY | os.O_NONBLOCK)
 import tty, termios
@@ -116,9 +115,9 @@ log "=== before ==="
 log "modules: $(lsmod | awk '/^option/{print $1}' | tr '\n' ' ')"
 log "usb: $(lsusb | grep -i 1e0e || echo none)"
 if [ "$GPS_FIRST" = 1 ]; then
-    log "CGPS? -> $(at /dev/ttyUSB-at 'AT+CGPS?' 3)"
+    log "CGPS? -> $(at /dev/sim7600/at 'AT+CGPS?' 3)"
     log "GSV: $(nmea_sats 20)"
-    log "CGPS=0 -> $(at /dev/ttyUSB-at 'AT+CGPS=0' 6)"
+    log "CGPS=0 -> $(at /dev/sim7600/at 'AT+CGPS=0' 6)"
     sleep 5
 fi
 
@@ -137,7 +136,7 @@ if [ "$HARD" = 1 ]; then
     wait_usb 1 25
 else
     log "=== AT+CPOF (3.2.2 method 2) ==="
-    log "CPOF -> $(at /dev/ttyUSB-at 'AT+CPOF' 5)"
+    log "CPOF -> $(at /dev/sim7600/at 'AT+CPOF' 5)"
     if ! wait_usb 0 30; then
         log "=== CPOF did not power it down; PWRKEY 2.5 s (3.2.2 method 1) ==="
         gpioset -c "$CHIP" -C 4g-cycle -t 2.5s,0 "$LINE_PWRKEY=1" || log "PWRKEY pulse failed"
@@ -154,9 +153,9 @@ systemctl restart uconsole-4g-data 2>/dev/null || true
 systemctl restart gpsd 2>/dev/null || true
 sleep 5
 log "usb: $(lsusb | grep -i 1e0e || echo none)"
-[ -c /dev/ttyUSB-at ] && {
-    log "CGPS? -> $(at /dev/ttyUSB-at 'AT+CGPS?' 3)"
-    log "CGPS=1 -> $(at /dev/ttyUSB-at 'AT+CGPS=1' 6)"
+[ -c /dev/sim7600/at ] && {
+    log "CGPS? -> $(at /dev/sim7600/at 'AT+CGPS?' 3)"
+    log "CGPS=1 -> $(at /dev/sim7600/at 'AT+CGPS=1' 6)"
     log "GSV: $(nmea_sats 30)"
 }
 log "=== done ==="

@@ -9,32 +9,19 @@ the sentences, so the track can be reconciled with the operator's own notes.
 """
 import os
 import select
-import subprocess
 import sys
 import termios
 import time
 import tty
 
-def _resolve(kind: str, fallback: str) -> str:
-    """Ask portfind for the tty carrying <kind> right now; symlinks go stale."""
-    try:
-        out = subprocess.check_output(
-            ["/usr/bin/python3", "/usr/lib/uconsole-r01/portfind.py", f"--{kind}"],
-            text=True, stderr=subprocess.DEVNULL).strip()
-    except (OSError, subprocess.CalledProcessError):
-        return fallback
-    return out or fallback
-
-
-
-NMEA = "/dev/ttyUSB-nmea"   # replaced at runtime by _resolve("nmea", ...)
+NMEA = "/dev/sim7600/nmea"   # udev name (70-uconsole-4g.rules)
 RAW = "/var/log/gnss-sky.nmea"
 LOG = "/var/log/gnss-sky.log"
 SUMMARY_EVERY = 10.0
 
 
 def open_nmea():
-    fd = os.open(_resolve("nmea", NMEA), os.O_RDWR | os.O_NOCTTY | os.O_NONBLOCK)
+    fd = os.open(NMEA, os.O_RDWR | os.O_NOCTTY | os.O_NONBLOCK)
     tty.setraw(fd)
     a = termios.tcgetattr(fd)
     a[2] = (a[2] & ~termios.CSIZE) | termios.CS8 | termios.CLOCAL | termios.CREAD

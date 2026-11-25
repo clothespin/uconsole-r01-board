@@ -1,7 +1,9 @@
 # Arch's gpsd.service reads this file (not /etc/conf.d/gpsd).
-# The SIM7600 streams NMEA on USB interface 01; uconsole-4g-gps.service is what
-# switches the GNSS engine on, so without it this port stays silent.
+# The SIM7600's NMEA port, by its udev name (70-uconsole-4g.rules; USB interface 03 in
+# the 1e0e:9011 personality).  The gpsd drop-in (gpsd.service.d/10-uconsole-4g.conf)
+# replaces ExecStart and picks the device with gpsd-device.sh; this is for anything
+# that still reads DEVICES.
 #  -n  stay running and listen, rather than waiting for a client to connect
-DEVICES="/dev/ttyUSB1"
+DEVICES="/dev/sim7600/nmea"
 GPSD_OPTIONS="-n"
 OPTIONS=""

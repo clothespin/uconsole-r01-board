@@ -3,8 +3,9 @@
 #
 #   at.sh "AT+CGPS?" 3
 #
-# The AT tty is resolved at call time (interface numbers move across
-# re-enumerations, so /dev/ttyUSB* names and udev symlinks go stale).
+# The AT port is /dev/sim7600/at, named by udev from the USB product id and
+# interface number (70-uconsole-4g.rules); it exists only while the module is
+# enumerated, so wait briefly for it rather than fail during a re-enumeration.
 set -u
 CMD=${1:?usage: at.sh <command> [seconds]}
 WAIT=${2:-4}
@@ -14,13 +15,12 @@ WAIT=${2:-4}
 mkdir -p /run/lock
 exec 9>/run/lock/uconsole-4g-at.lock
 flock -w 10 9 || { echo "at.sh: AT port busy"; exit 1; }
-PORT=
+PORT=/dev/sim7600/at
 for attempt in 1 2 3 4 5; do
-    PORT=$(/usr/bin/python3 /usr/lib/uconsole-r01/portfind.py --at 2>/dev/null) && break
-    PORT=
+    [ -c "$PORT" ] && break
     [ "$attempt" = 5 ] || sleep 2
 done
-[ -n "$PORT" ] || { echo "at.sh: no AT port"; exit 1; }
+[ -c "$PORT" ] || { echo "at.sh: no $PORT (module off, or not in the 1e0e:9011 personality?)"; exit 1; }
 exec /usr/bin/python3 - "$PORT" "$CMD" "$WAIT" <<'PY2'
 import os
 import select

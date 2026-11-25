@@ -18,7 +18,7 @@
 # &uart0 { status = "disabled" } in the DT; see docs/12-4g-modem.md.)
 #
 # Verified on #85/#86: modem enumerates as 1e0e:9001 about 8-15 s later,
-# ttyUSB0-4 bound by the option driver.  Idempotent: re-running only re-pulses
+# five serial ports bound by the option driver.  Idempotent: re-running only re-pulses
 # RESET, which the module tolerates.
 set -u
 
@@ -82,8 +82,8 @@ modem_off() {
     # alone has always worked, so the graceful path is gone; set
     # R01_4G_GRACEFUL=1 if a firmware revision ever needs it again.
     if [ "${R01_4G_GRACEFUL:-0}" = 1 ]; then
-        port=$(/usr/bin/python3 /usr/lib/uconsole-r01/portfind.py --at 2>/dev/null || true)
-        if [ -n "$port" ] && [ -c "$port" ]; then
+        port=/dev/sim7600/at
+        if [ -c "$port" ]; then
             log "sending AT+CPWROFF on $port (R01_4G_GRACEFUL=1)"
             AT_PORT="$port" /usr/bin/python3 - <<'PYEOF' 2>/dev/null || true
 import os, select, termios, time, tty
