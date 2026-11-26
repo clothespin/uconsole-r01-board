@@ -162,6 +162,13 @@ else
   ok "T7 device names: a planted /dev/ttyUSB3 is refused"
 fi
 
+# --- T8: GNSS start logic against captured modem replies -------------------------------------------
+if out=$(python3 "$repo/tests/test-gps-enable.py" 2>&1); then
+  ok "T8 gps-enable: data-profile choice, SUPL server choice and settings logic"
+else
+  bad "T8 gps-enable: logic disagrees with the captured modem replies"; echo "$out"
+fi
+
 echo
 echo "run-tests: $pass passed, $fail failed, $skip skipped"
 [ "$fail" -eq 0 ]

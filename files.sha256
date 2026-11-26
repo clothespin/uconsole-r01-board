@@ -26,7 +26,7 @@ ce333bfeffed3a14fce7cbc2a595ee61e5043faf12c321a74cd320ad580de54d 202 644 overlay
 c5e81ddf8103582c2978958c2658d8859bf3d117f48b225574e11f759e5aa053 46 0777 overlay/etc/systemd/system/sockets.target.wants/systemd-userdbd.socket
 45d1a39d5c8dec96507b38e54add00354ec3c610b815a9007b7a9e88d98f3dfe 392 644 overlay/etc/systemd/system/ssh-watch.service
 3e84ae556450a51c4814bfe679fcc9c1535c2bb988c08c7e20a261a20e253545 1625 644 overlay/etc/systemd/system/uconsole-4g-data.service
-7843a9e28dd166833c782002ca85b7602bade4440011c1da0aa29b258b8ec15d 1071 644 overlay/etc/systemd/system/uconsole-4g-gps.service
+f08e90cafa224af8f1877a9fb39ba17e91220c631ceda7657de9dede5767d0b2 1513 644 overlay/etc/systemd/system/uconsole-4g-gps.service
 22fce6416d039af8bc42921c83cca31e7d80a9cc44d0819c911cac898635b8b2 1862 644 overlay/etc/systemd/system/uconsole-4g-power.service
 042e1acdc3cba251c54ec772541bc957c5e2096be0dde4ddd7ad7e5ff8fb4074 555 644 overlay/etc/systemd/system/uconsole-4g-watchdog.service
 08860ce79a6b28b3b99c21804de4019e9ded5780f3a3f2307088313b63d7c748 249 644 overlay/etc/systemd/system/uconsole-4g-watchdog.timer
@@ -47,7 +47,7 @@ b6ac5bc39377e44ee783dff946f6703a994f5eb31a438e69dc0735b40060d2e8 3 644 overlay/e
 4397b4814648d474f6661267cd0b0c5fe55b899ee653ecd5244df9a1c76b7c33 5326 644 overlay/etc/udev/rules.d/70-uconsole-4g.rules
 fd8780041fffb61040923b35e7c5b9a4e80df3301658fa681a9d2486232a2603 1112 644 overlay/etc/udev/rules.d/71-uconsole-gps-usb.rules
 387c60658a12d8eb3e3b76e9f06519dda47e4bfb66213049377fc867261ad676 1323 755 overlay/usr/bin/r01-4g-off
-c59123f18992c7fc6ae2e4113c42a8e2fd2fcaab8b0e0db0eaf9c0448d29b6d6 2032 755 overlay/usr/bin/r01-4g-on
+cd6b875ffe8682190af72d643bf90c1fd99b632ced0da0c894218601a770736c 2138 755 overlay/usr/bin/r01-4g-on
 1641d426357a8af254123da1c12af9d45c280c6a24c7a3ab2a0fc99b211ce4f2 3824 755 overlay/usr/bin/r01-4g-power-cycle
 3e550746e08ab3986b706d507890c36b243d8810ffe2035c751929f0996531ee 1520 755 overlay/usr/bin/r01-4g-status
 01820f184da636cfa984c530648578c92aa3072889f3f32db3241b1c7ab51d27 1015 755 overlay/usr/bin/r01-cam
@@ -65,10 +65,10 @@ d628dd41b5fd9e3b36fbb19bf4f669f3a8ba526824ac67cf4b7310e3b0c0aa40 2835 755 overla
 b87020ca01483ee26fe5bf4dae164ebc5efa81060409477956a3adb6671fa4f2 6124 755 overlay/usr/lib/uconsole-r01/4g-cycle.sh
 8c7df4eb54c048ebfa748204db2f27471c3daf9a354a359f6d9c088842819703 3218 755 overlay/usr/lib/uconsole-r01/4g-data.sh
 b36375aba9e437949c95360b4bbe0817f489fcd90a613d71ad874c901e1b9cbb 2566 755 overlay/usr/lib/uconsole-r01/4g-gnss-reset.sh
-b632d937265b3842d81161d672eddfd53bc6f42dfb09c6fc87986428600f10c0 18517 755 overlay/usr/lib/uconsole-r01/4g-gps-enable.py
-887d8acff6c0df5d0d76cb58a83060cc18373a3acfa7ae6ffd17a7c69b6d8a6d 8681 755 overlay/usr/lib/uconsole-r01/4g-gps-recover.py
+a6c35d1c3640c3a08444f5a9564ecd711dfea99d794b747d3b1d3343f3140b7c 32781 755 overlay/usr/lib/uconsole-r01/4g-gps-enable.py
+93edbcf3f14cb5dd4700e68251798933d0637bf8df146a2739321721428647cb 8783 755 overlay/usr/lib/uconsole-r01/4g-gps-recover.py
 fd1ea7cb29fe1e3837e0ef2a9053aa3a130d9f24132b76229e2e42e6077a7933 8175 755 overlay/usr/lib/uconsole-r01/4g-power.sh
-a171e749e8d3ddbcd9d6c3c24a093fb54fe90c49a28069bf164357ce3e3a1f73 5331 755 overlay/usr/lib/uconsole-r01/4g-watchdog.sh
+b958a9647cd7353e4ad56db44951b691dcb899b34abd1f0dda59c141486ca4e2 5717 755 overlay/usr/lib/uconsole-r01/4g-watchdog.sh
 98e9f2b8f259d20348b85da7ce3a47eb5328a8fde0af594b914f72ce7c94047c 2499 755 overlay/usr/lib/uconsole-r01/at.sh
 3b62c79f91f5cc0a723680c98959066526ac9a8b595b6070211a4297b589367f 577 755 overlay/usr/lib/uconsole-r01/battery-log.sh
 bdef30cda1848e4c45ac6748b3c47132b1603b2023fe6fd90e90c3a101c8a5ed 2829 755 overlay/usr/lib/uconsole-r01/gnss-bisect.sh
@@ -83,7 +83,7 @@ a445e26ec70ca8d494f9cd3bf9ba373883ec936b21522950303d600ff5e575d2 6166 755 overla
 a637f4efe7d27e3358512b62c83d70e57dee4354860234d6d1cc38955e41948d 2408 755 overlay/usr/lib/uconsole-r01/gnss-sim.py
 843bb87e0caa145a2cdd0eda870554d49550845fad6bb134ab337b0b79f6e096 4785 755 overlay/usr/lib/uconsole-r01/gnss-sky.py
 881e5e2489bde2be3cb06f8424d90d1d58aaa720dd279138ee1e0d408d104d2f 6935 755 overlay/usr/lib/uconsole-r01/gnss-soak.py
-94e7daf90dd0d38399367684c900327794e2a6baaf73a89a42c00b65282102f2 6849 755 overlay/usr/lib/uconsole-r01/gnss-watch.py
+4ee2b12e00127863b64d6807425cb97a5c0f370fead7c9480a532aa9dcb5aca7 9459 755 overlay/usr/lib/uconsole-r01/gnss-watch.py
 108c714f94a3a0fdf25396973ea6205c69d850cf687e91289f9e76a943455c78 3598 755 overlay/usr/lib/uconsole-r01/gnss-watch.sh
 c3dd4e2822881d96baeae5111715a7adf719b8f8416655873b7bbf46479c41c4 492 755 overlay/usr/lib/uconsole-r01/gps-usb-scan.sh
 e127ab7f43cea80534c95366bd48223de19932007d02861a609eeea2fa17e7a0 3335 755 overlay/usr/lib/uconsole-r01/gpsd-device.sh

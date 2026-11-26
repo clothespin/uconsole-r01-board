@@ -14,8 +14,14 @@ StartLimitIntervalSec=0
 Type=oneshot
 RemainAfterExit=yes
 # 4g-gps-enable waits for the module's boot event before starting the engine (up to
-# 150 s after enumeration) and then confirms the stream once; give it room.
-TimeoutStartSec=420
+# 150 s after enumeration) and then confirms the stream once; when the assistance server
+# address changes it also restarts the module once (AT+CRESET) and waits again.
+TimeoutStartSec=600
+# Assistance data comes from a SUPL server (4g-gps-enable.py).  The modem fetches it
+# itself over cellular data - Wi-Fi cannot carry it - and searches unassisted when it
+# cannot.  To use another server, or none, set these in a drop-in; an empty host
+# starts the engine unassisted:
+#   Environment=GPS_SUPL_HOST=supl.google.com GPS_SUPL_PORT=7276
 ExecStart=/usr/bin/python3 -u /usr/lib/uconsole-r01/4g-gps-enable.py
 # One-shot: if there is no modem (target stopped) it must stay down, not retry.
 Restart=no

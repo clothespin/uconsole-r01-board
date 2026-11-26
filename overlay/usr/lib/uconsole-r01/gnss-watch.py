@@ -19,8 +19,15 @@ no network yet - this asks again every few minutes until the engine has it.
 It never acts on "no satellites": with this antenna the first satellite can take ten
 minutes, and the old escalation (stop the engine after ten quiet minutes, every 30)
 threw away a satellite tracked for 20 minutes on 2026-11-25 10:13:53.
+
+The modem ends a GNSS session by itself 3000 s after it was started and cannot start
+another until it is power-cycled (4g-gps-enable.py has the measurements).  A session
+that is still alive restarts cleanly by AT, so this asks for that (``4g-gps-enable.py
+--restart``) once the session is GNSS_SESSION_MAX seconds old, 2700 by default.  The
+restart also fetches fresh assistance data, and costs about 40 s without a stream.
 """
 import json
+import os
 import pathlib
 import subprocess
 import sys
@@ -38,6 +45,11 @@ GIVE_TIME = ["/usr/bin/python3", "/usr/lib/uconsole-r01/4g-gps-enable.py", "--ti
 TIME_EVERY = 5            # samples between checks; it does nothing once the engine has the time
 SAMPLE = 12               # gpspipe -n: reports to read before deciding
 HEARTBEAT = 300.0
+# "<module session> <unix time of the start> <mode>", written by 4g-gps-enable.py.
+SESSION = "/run/uconsole-4g/gnss-session"
+SESSION_MAX = float(os.environ.get("GNSS_SESSION_MAX", "2700"))
+RENEW = ["/usr/bin/python3", "/usr/lib/uconsole-r01/4g-gps-enable.py", "--restart"]
+RENEW_RETRY = 300.0       # seconds before a failed restart is tried again
 
 
 def log(msg):
@@ -46,7 +58,7 @@ def log(msg):
 
 def record(state, detail):
     """Append one line per reception sample; that is the evidence trail."""
-    if state not in ("ok", "fix"):
+    if state not in ("ok", "fix", "weak"):
         return
     try:
         with open(RECORD, "a") as fh:
@@ -63,7 +75,7 @@ def gps_state():
     except (subprocess.TimeoutExpired, OSError) as exc:
         return "no-stream", f"gpspipe: {exc}"
 
-    sats, best, mode, seen_sky, seen_any = [], 0, 0, False, False
+    sats, mode, seen_any = {}, 0, False
     for line in out.stdout.splitlines():
         line = line.strip()
         if not line.startswith("{"):
@@ -76,14 +88,16 @@ def gps_state():
         if cls in ("TPV", "SKY", "DEVICES"):
             seen_any = True
         if cls == "SKY":
-            seen_sky = True
+            # One entry per satellite: the sample holds several SKY reports, and counting
+            # each report made four tracked satellites read as eight (2026-11-26).
             for sat in obj.get("satellites", []):
                 ss = sat.get("ss")
                 if isinstance(ss, (int, float)) and ss > 0:
-                    sats.append((sat.get("PRN"), ss))
-                    best = max(best, ss)
+                    key = (sat.get("gnssid"), sat.get("PRN"))
+                    sats[key] = max(sats.get(key, 0), ss)
         elif cls == "TPV":
             mode = obj.get("mode", mode)
+    best = max(sats.values(), default=0)
 
     if not seen_any:
         # gpsd itself is not answering, or has no device: a different fault from
@@ -93,7 +107,10 @@ def gps_state():
         return "fix", f"{len(sats)} sats with signal, best {best:.0f} dB-Hz, fix mode {mode}"
     if best >= 30:
         return "ok", f"{len(sats)} sats with signal, best {best:.0f} dB-Hz, no fix yet"
-    return "no-sats", f"{len(sats)} sats with signal, best {best:.0f} dB-Hz (need >=30)"
+    if sats:
+        # Tracked, but below what a fix normally takes: an antenna or sky-view matter.
+        return "weak", f"{len(sats)} sats with signal, best {best:.0f} dB-Hz, no fix yet"
+    return "no-sats", "0 sats with signal"
 
 
 def request_recovery(reason):
@@ -126,13 +143,46 @@ def give_time():
         log(said)
 
 
+def session_age():
+    """Seconds since the running session was started, None if that is not on record."""
+    try:
+        return time.time() - float(pathlib.Path(SESSION).read_text().split()[1])
+    except (OSError, IndexError, ValueError):
+        return None
+
+
+def renew_session(age):
+    """Restart the session by AT before the modem ends it."""
+    log(f"session is {age:.0f} s old - restarting it before the modem's 3000 s limit")
+    try:
+        out = subprocess.run(RENEW, capture_output=True, text=True, timeout=180)
+    except (subprocess.TimeoutExpired, OSError) as exc:
+        log(f"session restart: {exc}")
+        return
+    told = " ".join((out.stdout + out.stderr).split())
+    log(f"session restart exit {out.returncode}: {told[-300:]}")
+    if out.returncode == 4:
+        # The SUPL server address changed; the module has to restart for it, which the
+        # unit does.  --no-block: that restart takes minutes and may replace the tty.
+        try:
+            subprocess.run(["systemctl", "restart", "--no-block", "uconsole-4g-gps"], timeout=30)
+            log("restarted uconsole-4g-gps for the new SUPL server address")
+        except (subprocess.TimeoutExpired, OSError) as exc:
+            log(f"could not restart uconsole-4g-gps: {exc}")
+
+
 def main():
     last_state, last_beat = None, 0.0
     dead_samples = 0
     samples = 0
+    last_renew = 0.0
     pathlib.Path("/run/uconsole-4g").mkdir(parents=True, exist_ok=True)
 
     while True:
+        age = session_age()
+        if age is not None and age >= SESSION_MAX and time.time() - last_renew >= RENEW_RETRY:
+            last_renew = time.time()
+            renew_session(age)
         state, detail = gps_state()
         now = time.time()
         try:
@@ -140,7 +190,7 @@ def main():
         except OSError:
             pass
 
-        if state in ("fix", "ok"):
+        if state in ("fix", "ok", "weak"):
             if state != last_state or time.time() - last_beat > HEARTBEAT:
                 record(state, detail)
         # Only with a stream: a silent port is the recovery's business, and the

@@ -116,6 +116,13 @@ if ! lsusb | grep -qiE '1e0e:9[0-9]{3}'; then
 		log "modem not on USB, uconsole-4g-power is ${power:-unknown} - leaving power to it"
 		exit 0
 	fi
+	# The GNSS unit restarts the module itself (AT+CRESET) when the assistance server
+	# address changes, and is "activating" while it does.  A key press on a module that
+	# is restarting switches it off.
+	if [ "$(systemctl is-active uconsole-4g-gps 2>/dev/null)" = activating ]; then
+		log "modem not on USB while uconsole-4g-gps is starting - it restarts the module itself"
+		exit 0
+	fi
 	if recent; then
 		exit 0
 	fi

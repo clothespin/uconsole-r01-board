@@ -34,6 +34,35 @@ Things this modem does that the usual recipes miss:
   download or at session start.  ``AT+CGPSXTRADATA?`` sends part 1 of 7 and then
   hangs the whole AT processor until the module is restarted.  So nothing here
   downloads it.  (docs/13-gps-gnss.md has the traces.)
+* Assistance comes over SUPL, and only when the server is an IPv4 address.
+  Unassisted, the engine runs a shallow blind search and has to decode each
+  satellite's orbit off the air.  ``AT+CGPS=1,2`` (UE-based) makes the modem ask a
+  SUPL server first.  The modem makes that request itself, over its own cellular
+  data connection: nothing on the Linux side can carry it, Wi-Fi included (with
+  Wi-Fi up and the modem's data context unable to reach the server, the request
+  failed, 2026-11-26 09:50).  So assistance needs a SIM with data, and Linux's
+  network is used only to look the server up.  Measured with the firmware trace: with
+  ``AT+CGPSURL="<IPv4>:7276"`` it connected in 1.5 s and received 2.3 kB, the
+  satellite list then carried elevation and azimuth for the real sky, the search
+  went from BLIND_SEARCH to FIRST_SV with DEEP jobs, and satellites were tracked
+  at 17-25 dB-Hz that the blind search never found.  With the server as a host
+  name the modem's own resolver never produced a connection, and with an IPv6
+  address its SYN never arrived.  So the name is resolved here, on Linux, and
+  the modem is given the address.  Three more things about it, all measured:
+  a changed AT+CGPSURL takes effect only after the module restarts (it kept
+  using the old address), so this script restarts it once with AT+CRESET; the
+  SUPL client uses the socket profile (AT+CSOCKSETPN, effective at once) and
+  fails on a data context without an IPv4 address, so one that has an IPv4
+  address is selected; and when the server cannot be reached the modem searches
+  unassisted, so asking for assistance costs nothing.  GPS_SUPL_HOST= (empty)
+  turns assistance off: SUPL tells the server which cell the modem is on.
+* The modem ends a session by itself 3000 s after AT+CGPS=1 (15 of 15 sessions
+  on 2026-11-25/26, one timed to the second): the engine is switched off, no URC
+  is sent, ``AT+CGPS?`` keeps answering ``1,x``, AT+CGPS=0 answers OK without
+  effect and AT+CGPS=1 answers ERROR.  A session that is still alive can be
+  stopped (URC ``+CGPS: 0``) and started again by AT, which keeps what the
+  engine has learned; ``--restart`` does that, and uconsole-gnss-watch calls it
+  before the limit.  The start time is in /run/uconsole-4g/gnss-session.
 * NMEA flowing is not evidence that the engine runs: the boot output above, and
   a stopped engine, both produce empty GGA/RMC.  Silence is the abnormal state.
 * The ports are the udev names /dev/sim7600/at and /dev/sim7600/nmea, which
@@ -48,6 +77,11 @@ each boot and on every redial, so this runs after uconsole-4g-data.
 With ``--time`` it only gives the engine the time, if this module session has
 not had it yet (exit 0: given now or earlier, 1: not possible yet).
 
+With ``--restart`` it ends the running session and starts a new one (exit 0:
+restarted, 1: no AT port, 2: the modem did not stop the session - the state
+described above, 4: the SUPL server address changed, so the module has to
+restart; restart this unit).
+
 Exit 0: engine running and NMEA flowing.  Exit 1: no AT port, or no NMEA after
 the start.  Exit 2: wedged (engine on, port silent) - needs a module power cycle,
 which uconsole-gnss-recover.service does.
@@ -58,9 +92,11 @@ import os
 import pathlib
 import re
 import select
+import socket
 import subprocess
 import sys
 import termios
+import threading
 import time
 import tty
 
@@ -74,6 +110,12 @@ MASK = 198143
 # (40-60 s after the AT port appeared, the AT port ~5 s after enumeration), so
 # past it there is nothing left to wait for.
 BOOT_SETTLE_MAX = float(os.environ.get("GPS_BOOT_SETTLE_MAX", "150"))
+
+# Assistance (SUPL).  An empty host starts the engine unassisted.
+SUPL_HOST = os.environ.get("GPS_SUPL_HOST", "supl.google.com").strip()
+SUPL_PORT = int(os.environ.get("GPS_SUPL_PORT", "7276"))
+# AT manual 17.2.1: after a session is closed the module needs 2-30 s before the next.
+STOP_START_GAP = float(os.environ.get("GPS_STOP_START_GAP", "30"))
 
 
 def open_raw(dev):
@@ -122,6 +164,19 @@ AT_PORT = "/dev/sim7600/at"
 NMEA_PORT = "/dev/sim7600/nmea"
 # "<module session> <time given> <source>": which module session has the time.
 TIME_RECORD = "/run/uconsole-4g/gnss-time"
+# "<module session> <unix time of AT+CGPS=1> <mode>": the running GNSS session.
+SESSION_RECORD = "/run/uconsole-4g/gnss-session"
+
+
+def lines(reply):
+    """The lines of an AT reply without NMEA sentences, which share the port."""
+    return [ln.strip() for ln in reply.replace("\r", "\n").split("\n")
+            if ln.strip() and not ln.strip().startswith("$")]
+
+
+def said(reply):
+    """An AT reply on one line, for the journal."""
+    return " | ".join(lines(reply)) or "(no reply)"
 
 
 def open_at():
@@ -310,6 +365,247 @@ def give_time(fd):
     return False
 
 
+def is_v4(text):
+    parts = text.split(".")
+    return len(parts) == 4 and all(p.isdigit() and int(p) < 256 for p in parts)
+
+
+def resolve_v4(host, seconds=8.0):
+    """IPv4 addresses of ``host`` from this system's resolver; [] if it gives none in time.
+
+    In a thread: getaddrinfo() has no timeout of its own, and the unit must not hang on
+    a network that is not up."""
+    found = []
+
+    def work():
+        try:
+            for info in socket.getaddrinfo(host, None, socket.AF_INET, socket.SOCK_STREAM):
+                if info[4][0] not in found:
+                    found.append(info[4][0])
+        except OSError:
+            pass
+
+    worker = threading.Thread(target=work, daemon=True)
+    worker.start()
+    worker.join(seconds)
+    return list(found)
+
+
+def answers(addr, seconds=4.0):
+    """True if a TCP connection to the SUPL port succeeds from here.  Only evidence that
+    the address is a live server: the modem reaches it over its own data context."""
+    try:
+        socket.create_connection((addr, SUPL_PORT), timeout=seconds).close()
+        return True
+    except OSError:
+        return False
+
+
+def supl_server(stored):
+    """(IPv4 address the modem should use or None, why, settled).
+
+    ``stored`` is what AT+CGPSURL holds.  A stored address is kept while it is still one
+    of the host's addresses or still answers: replacing it costs a module restart, and
+    the name can resolve to a different address each time.  ``settled`` is False while
+    the name could not be resolved here, so the caller can ask again later."""
+    host, _, port = stored.rpartition(":")
+    have = host if is_v4(host) and port == str(SUPL_PORT) else ""
+    if is_v4(SUPL_HOST):
+        return SUPL_HOST, "configured as an address", True
+    found = resolve_v4(SUPL_HOST)
+    if have and (have in found or answers(have)):
+        return have, "the stored address is still good", True
+    if not found:
+        return (have or None), f"{SUPL_HOST} does not resolve here yet", False
+    for addr in found:
+        if answers(addr):
+            return addr, f"{SUPL_HOST} resolves to it and it answers", True
+    return found[0], f"{SUPL_HOST} resolves to it", True
+
+
+def configure_assistance(fd, apply=True):
+    """Point the modem's SUPL client at an address it can reach.
+
+    Returns (restart, settled).  AT+CGPSURL is read when the module starts (measured: with
+    a new address written it kept connecting to the old one), and the same is assumed of
+    AT+CGPSSSL and AT+CGPSIPV6, so ``restart`` says the module has to restart for what was
+    written - or, with ``apply`` False, for what would be written.  ``settled`` is False
+    while the host name could not be resolved here."""
+    if not SUPL_HOST:
+        return False, True
+    restart = False
+    m = re.search(r'\+CGPSURL: "([^"]*)"', cmd(fd, "AT+CGPSURL?", 3.0))
+    stored = m.group(1) if m else ""
+    addr, why, settled = supl_server(stored)
+    if addr is None:
+        print(f"assistance: no SUPL server address ({why})", file=sys.stderr)
+    elif stored != f"{addr}:{SUPL_PORT}":
+        if not apply:
+            return True, settled
+        reply = cmd(fd, f'AT+CGPSURL="{addr}:{SUPL_PORT}"', 4.0)
+        print(f'assistance: SUPL server {addr}:{SUPL_PORT} ({why}; was "{stored}") -> {said(reply)}')
+        restart = "OK" in lines(reply)
+    if not apply:
+        return False, settled
+    if "+CGPSSSL: 0" not in cmd(fd, "AT+CGPSSSL?", 3.0):
+        # 7276 is the server's plain-TCP port; 1 needs a certificate loaded into the module.
+        print("AT+CGPSSSL=0 ->", said(cmd(fd, "AT+CGPSSSL=0", 3.0)))
+        restart = True
+    # With an IPv6 server set the modem brought its data path up for IPv6 and its
+    # connection never reached the server (traces of 2026-11-25 14:09 and 2026-11-26
+    # 08:54).  A module that never had one set answers ERROR to the query.
+    m = re.search(r'\+CGPSIPV6: "[^"]*",(\d+)', cmd(fd, "AT+CGPSIPV6?", 3.0))
+    if m and m.group(1) != "0":
+        print('AT+CGPSIPV6="::",0 ->', said(cmd(fd, 'AT+CGPSIPV6="::",0', 3.0)))
+        restart = True
+    return restart, settled
+
+
+def ipv4_contexts(fd):
+    """PDP contexts that have an IPv4 address now.  AT+CGPADDR prints ``cid,addr[,addr]``
+    with an IPv6 address as sixteen dotted numbers."""
+    out = []
+    for m in re.finditer(r"\+CGPADDR: (\d+),([0-9.,]+)", cmd(fd, "AT+CGPADDR", 4.0)):
+        if any(is_v4(a) and a != "0.0.0.0" for a in m.group(2).split(",")):
+            out.append(int(m.group(1)))
+    return out
+
+
+def choose_socket_profile(fd, wait=20.0):
+    """Give the SUPL client a data context that has an IPv4 address.
+
+    It uses the socket profile (AT+CSOCKSETPN; a change is effective at once).  Measured
+    2026-11-26 on a network whose first context is IPv6-only: profile 1 -> communication
+    failure, the dual-stack context 6 -> connected.  IMS and emergency contexts are never
+    chosen.  The contexts come up some seconds after the module, hence the short wait."""
+    if not SUPL_HOST:
+        return
+    m = re.search(r"\+CSOCKSETPN: (\d+)", cmd(fd, "AT+CSOCKSETPN?", 3.0))
+    current = int(m.group(1)) if m else 0
+    deadline = time.time() + wait
+    while True:
+        have = ipv4_contexts(fd)
+        if current in have:
+            return
+        if have or time.time() >= deadline:
+            break
+        time.sleep(4)
+    apn = {int(c): a.lower() for c, a in
+           re.findall(r'\+CGDCONT: (\d+),"[^"]*","([^"]*)"', cmd(fd, "AT+CGDCONT?", 4.0))}
+    usable = [c for c in have if apn.get(c, "") not in ("ims", "sos")]
+    if not usable:
+        print(f"assistance: no data context shows an IPv4 address yet; keeping socket profile {current}")
+        return
+    print(f"AT+CSOCKSETPN={usable[0]} (profile {current} has no IPv4 address) ->",
+          said(cmd(fd, f"AT+CSOCKSETPN={usable[0]}", 3.0)))
+
+
+def reset_module(fd):
+    """Restart the module with AT+CRESET and wait for its AT port; the new fd, or None."""
+    global _module_start
+    print("restarting the module: it reads the SUPL server setting when it starts (AT+CRESET)")
+    try:
+        os.write(fd, b"AT+CRESET\r")
+    except OSError:
+        pass
+    time.sleep(1)
+    os.close(fd)
+    deadline = time.time() + 45
+    while os.path.exists(AT_PORT) and time.time() < deadline:
+        time.sleep(1)
+    if os.path.exists(AT_PORT):
+        print("warning: the module did not restart; the new server applies from its next start",
+              file=sys.stderr)
+    deadline = time.time() + 150
+    while time.time() < deadline:
+        _module_start = 0.0     # a new enumeration is a new module session
+        new = open_at()
+        if new is not None:
+            return new
+        time.sleep(2)
+    return None
+
+
+def session_known():
+    """True if the running session was started by this script in this module session."""
+    try:
+        return pathlib.Path(SESSION_RECORD).read_text().split()[0] == session_id() != ""
+    except (OSError, IndexError):
+        return False
+
+
+def start_engine(fd):
+    """Start a session: assisted (UE-based) when a SUPL host is set, plain otherwise or
+    when the modem refuses the assisted form.  Records when it started."""
+    mode = "1,2" if SUPL_HOST else "1"
+    reply = cmd(fd, f"AT+CGPS={mode}", 8.0)
+    print(f"CGPS={mode} ->", said(reply))
+    if mode != "1" and "OK" not in lines(reply):
+        mode = "1"
+        reply = cmd(fd, "AT+CGPS=1", 6.0)
+        print("CGPS=1 ->", said(reply))
+    if "OK" in lines(reply):
+        try:
+            record = pathlib.Path(SESSION_RECORD)
+            record.parent.mkdir(parents=True, exist_ok=True)
+            record.write_text(f"{session_id()} {int(time.time())} {mode}\n")
+        except OSError as exc:
+            print(f"warning: cannot write {SESSION_RECORD}: {exc}", file=sys.stderr)
+    time.sleep(5)   # let it start searching before configuring it
+
+
+def restart_session(fd):
+    """End the live session and start a new one, keeping what the engine has learned.
+
+    0 = restarted; 2 = the modem did not stop the session (it had already ended it itself:
+    see the module docstring) and only a module power cycle helps; 4 = the SUPL server
+    address has to change, which needs a module restart - the caller restarts the unit."""
+    if "+CGPS: 1" in cmd(fd, "AT+CGPS?", 3.0):
+        print("CGPS=0 ->", said(cmd(fd, "AT+CGPS=0", 8.0)))
+        deadline = time.time() + 20
+        while "+CGPS: 0" not in cmd(fd, "AT+CGPS?", 3.0):
+            if time.time() > deadline:
+                print("WEDGED: the modem accepted AT+CGPS=0 and still reports the engine on - "
+                      "needs a module power cycle (uconsole-gnss-recover.service)", file=sys.stderr)
+                return 2
+            time.sleep(2)
+    stopped = time.time()
+    restart, _ = configure_assistance(fd, apply=False)
+    if restart:
+        print("the SUPL server address has to change, which needs a module restart: "
+              "restart uconsole-4g-gps")
+        return 4
+    choose_socket_profile(fd, wait=0.0)
+    time.sleep(max(0.0, STOP_START_GAP - (time.time() - stopped)))
+    start_engine(fd)
+    return 0
+
+
+def fresh_start(fd):
+    """Settle the assistance settings, restart the module if they changed, wait for its boot
+    output to end and start a session.  Returns the AT fd in use (a restart replaces it),
+    or None if the module did not come back."""
+    # The server setting is read when the module starts, so settle it first: a restart
+    # is cheapest now, before the wait for the boot event.
+    restart, settled = configure_assistance(fd)
+    if restart:
+        fd = reset_module(fd)
+        if fd is None:
+            return None
+    print(wait_boot_output_end(fd))
+    if not settled:
+        # No name service at the first attempt: the cellular link was not up yet.
+        restart, settled = configure_assistance(fd)
+        if restart:
+            fd = reset_module(fd)
+            if fd is None:
+                return None
+            print(wait_boot_output_end(fd))
+    choose_socket_profile(fd)
+    start_engine(fd)
+    return fd
+
+
 def take_at_lock(seconds=20):
     """Serialise with at.sh and anything else that speaks AT on the modem."""
     run_dir = pathlib.Path("/run/lock")
@@ -341,9 +637,29 @@ def time_only():
         os.close(fd)
 
 
+def restart_only():
+    """--restart: end the running session and start a new one (see restart_session)."""
+    lock = take_at_lock(60)  # noqa: F841 - held until exit
+    fd = open_at()
+    if fd is None:
+        print(f"{AT_PORT} does not answer - module off?", file=sys.stderr)
+        return 1
+    try:
+        rc = restart_session(fd)
+        if rc:
+            return rc
+        print(f"CGPSINFOCFG=1,{MASK} ->", said(cmd(fd, f"AT+CGPSINFOCFG=1,{MASK}", 3.0)))
+        give_time(fd)
+        return 0
+    finally:
+        os.close(fd)
+
+
 def main():
     if sys.argv[1:] == ["--time"]:
         return time_only()
+    if sys.argv[1:] == ["--restart"]:
+        return restart_only()
     lock = take_at_lock()  # noqa: F841 - held until exit
     # The unit is ordered after uconsole-4g-data, but that guarantee is only as good as the
     # power unit: on 2026-11-23 22:57 the power unit was restarted underneath, data was
@@ -363,15 +679,11 @@ def main():
         print(f"AT on {AT_PORT} ({os.path.realpath(AT_PORT)})")
         state = cmd(fd, "AT+CGPS?").strip().replace("\r", " ").replace("\n", " ")
         print("CGPS? ->", state)
-        # Start the engine only if it is not already running, and never as a
-        # stop/start pair.  AT manual 17.2.1: after closing a session the module
-        # needs 2-30 s before the engine can be started again, because it may
-        # still be demodulating; issuing CGPS=0 immediately followed by CGPS=1 is
-        # the one sequence we have seen accompany a wedged receiver (2026-11-21).
         auto = cmd(fd, "AT+CGPSAUTO?").strip().replace("\r", " ").replace("\n", " ")
         if "+CGPSAUTO: 1" in auto:
             # Persistent; an auto-started session begins before the boot event.
             print("CGPSAUTO=0 ->", cmd(fd, "AT+CGPSAUTO=0", 3.0).strip().split("\n")[-1])
+        fresh = True
         if "+CGPS: 1" in state:
             # Only a session that outlived the boot event is worth keeping.
             age = module_age()
@@ -382,19 +694,30 @@ def main():
                 print(f"WEDGED: engine reports on but {NMEA_PORT} is silent - needs a module"
                       " power cycle (uconsole-gnss-recover.service)", file=sys.stderr)
                 return 2
-            print("engine already running and streaming - leaving it alone")
-        else:
-            print(wait_boot_output_end(fd))
-            print("CGPS=1 ->", cmd(fd, "AT+CGPS=1", 6.0).strip().replace("\n", " "))
-            time.sleep(5)   # let it start searching before configuring it
+            if session_known():
+                print("engine already running and streaming - leaving it alone")
+                fresh = False
+            else:
+                # Its age is unknown, so the 3000 s limit cannot be anticipated, and it may
+                # be unassisted.  A live session stops and starts cleanly (module docstring).
+                print("engine running, but not started here - restarting the session")
+                rc = restart_session(fd)
+                if rc == 2:
+                    return 2
+                fresh = rc == 4     # stopped, and the module has to restart for a new server
+        if fresh:
+            fd = fresh_start(fd)
+            if fd is None:
+                print(f"{AT_PORT} did not come back after the module restart", file=sys.stderr)
+                return 1
         state = cmd(fd, "AT+CGPS?", 3.0).strip().replace("\r", " ").replace("\n", " ")
         print("CGPS? ->", state)
-        if "+CGPS: 1,1" not in state:
-            print("warning: receiver did not report +CGPS: 1,1 - it may not be searching",
+        if "+CGPS: 1," not in state:
+            print("warning: receiver did not report +CGPS: 1,x - it may not be searching",
                   file=sys.stderr)
         print(f"CGPSINFOCFG=1,{MASK} ->", cmd(fd, f"AT+CGPSINFOCFG=1,{MASK}", 3.0).strip().split("\n")[-1])
         # Every start, and also for an engine found running: it costs one command,
-        # and without it the engine can only search blind.
+        # and without assistance the engine has nothing else to plan its search with.
         give_time(fd)
         count = count_nmea(fd)
         age = module_age()
@@ -419,7 +742,8 @@ def main():
             print(f"  {q} -> {' | '.join(r for r in reply if r and not r.startswith('$'))}")
         return 0
     finally:
-        os.close(fd)
+        if fd is not None:
+            os.close(fd)
 
 
 if __name__ == "__main__":

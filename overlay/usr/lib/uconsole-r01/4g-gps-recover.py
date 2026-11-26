@@ -11,9 +11,10 @@ a healthy engine:
   silent, engine off (+CGPS: 0)     -> the module ended its boot-time output and nothing
                                        started a session after it; restart uconsole-4g-gps,
                                        which starts the engine and gives it the time
-  silent, engine on  (+CGPS: 1)     -> wedged: a session started before the module's boot
-                                       event (see 4g-gps-enable.py).  AT+CGPS=0 is ignored in
-                                       that state; only a module power cycle clears it, so:
+  silent, engine on  (+CGPS: 1)     -> wedged: the modem ended the session itself - at its
+                                       boot event, or 3000 s after the start if nothing
+                                       restarted it first (see 4g-gps-enable.py).  AT+CGPS=0 is
+                                       ignored in that state; only a module power cycle clears it, so:
                                        stop uconsole-4g.target, key the module off, verify it
                                        left USB, start the target again.
 
@@ -153,7 +154,7 @@ def power_cycle():
     log("module is off USB")
     time.sleep(5)
     log("starting uconsole-4g.target (the engine starts after the module's boot event)")
-    systemctl("start", "uconsole-4g.target", timeout=600)
+    systemctl("start", "uconsole-4g.target", timeout=780)
     return True
 
 
@@ -177,7 +178,7 @@ def main():
         # Through the unit rather than a bare AT+CGPS=1: 4g-gps-enable.py also gives
         # the engine the time, and knows about the module's boot event.
         log("engine off - restarting uconsole-4g-gps to start it")
-        rc = systemctl("restart", "uconsole-4g-gps", timeout=440)
+        rc = systemctl("restart", "uconsole-4g-gps", timeout=620)
         n = nmea_bytes()
         if n:
             log(f"NMEA back ({n} bytes in 8 s; uconsole-4g-gps restart exit {rc}) - restarting gpsd")
