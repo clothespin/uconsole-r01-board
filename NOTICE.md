@@ -7,7 +7,8 @@ listed below, `scripts/`, `tests/`, `selftest/`, `ci/` and the documentation.
 |---|---|---|---|
 | `firmware/brcmfmac43456-sdio.bin`, `firmware/BCM4345C5.hcd`, `firmware/brcmfmac43456-sdio.clockwork,r-01-uconsole.txt` | the ClockworkPi stock image | **no terms recorded anywhere** | `NOTICE-firmware.md` and `firmware/PROVENANCE.md` |
 | files under `overlay/` that are a distribution package's own configuration, edited | the package named in the file's header | that package's licence | the package's own licence directory on an installed system; not vendored here |
-| `assets/fonts/` (empty today; a PSF2 console font is to live here) | the `powerline/fonts` build of Terminus | OFL 1.1, with the reserved-name rule for "Terminus Font" | the licence text has to be added in the same commit as the font |
+| `overlay/usr/share/kbd/consolefonts/ter-powerline-v20b-table.psf.gz` | the `powerline/fonts` project's Terminus console font with the Powerline glyphs, the variant that carries its Unicode table (recorded as such by the lab's licence audit; 4634 bytes, sha256 `db1c6901…28a8`) | SIL Open Font License 1.1, with "Terminus Font" as a reserved font name | `overlay/usr/share/licenses/uconsole-r01-board/ter-powerline.LICENSE`, installed with the font |
+| `overlay/usr/share/kbd/unimaps/ter-powerline-v20b.uni` | generated from that font file's table by `scripts/psf-table-to-uni.py`; `tests/run-tests.sh` T11 regenerates it and compares | as the font | as the font |
 
 ## Rules for whoever adds files
 

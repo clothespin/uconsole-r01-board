@@ -13,10 +13,10 @@ provisioner, the way each kernel packaging repository consumes the patch series.
 
 | path | what it is | count |
 |---|---|---|
-| `overlay/` | every file the image needs beyond the distribution's base: systemd units, udev rules, `uconsole-r01` helpers, network/DNS config | 91 paths |
+| `overlay/` | every file the image needs beyond the distribution's base: systemd units, udev rules, `uconsole-r01` helpers, network/DNS config, the console font | 94 paths |
 | `firmware/` | the three vendor files, `PROVENANCE.md`, `SHA256SUMS` | 3 blobs |
-| `files.sha256` | manifest of every shipped path: sha256, size, mode | 94 entries |
-| `scripts/` | `mkmanifest.sh` (regenerates the manifest), `apply-overlay.sh` (verifies, then installs), `check-device-names.sh` (no port addressed by a kernel tty name) | 3 scripts |
+| `files.sha256` | manifest of every shipped path: sha256, size, mode | 97 entries |
+| `scripts/` | `mkmanifest.sh` (regenerates the manifest), `apply-overlay.sh` (verifies, then installs), `check-device-names.sh` (no port addressed by a kernel tty name), `psf-table-to-uni.py` (makes the console's Unicode map from the font file) | 4 scripts |
 | `tests/` | `run-tests.sh`: install into scratch roots, mutate a file and prove the installer refuses, the device-name check, and offline checks of the GNSS scripts (`test-gps-enable.py`, `test-gnss-watch.py`, `test-assist.py`) | 1 runner, 3 test files |
 | `docs/GAPS.md` | what this repository does **not** reproduce, measured and reported rather than guessed | - |
 
@@ -75,18 +75,18 @@ indistinguishable from a broken one, so it never produces one.
 
 A consumer pins two things: the commit, and the sha256 of `files.sha256`, which changes whenever a
 shipped byte or mode does. On 2026-11-27 that hash is
-`ed1ef3ca2c7abd819dc5973271163c2e7a1b28f6a9d865bdf280739c0994487c`. Releases will be `board-vN`
+`eea1f6e7299110fa1ec266a8432aa7f240a055bfd483c4369be0d55c143e62fb`. Releases will be `board-vN`
 tags; none exists yet.
 
 ## Test results (2026-11-27)
 
-`tests/run-tests.sh` (no root, no board; scratch under `$UC_R01_SCRATCH`): **9 passed, 0 failed,
+`tests/run-tests.sh` (no root, no board; scratch under `$UC_R01_SCRATCH`): **10 passed, 0 failed,
 1 skipped**. The measured statements, verbatim:
 
 ```
-PASS  T1 apply into empty root: 94/94 manifest entries installed
+PASS  T1 apply into empty root: 97/97 manifest entries installed
 PASS  T2 second apply is idempotent (identical tree digest)
-PASS  T3 pre-existing files untouched; exactly 94 paths added
+PASS  T3 pre-existing files untouched; exactly 97 paths added
 SKIP  T4 diff vs a captured rootfs (none given: --lab-rootfs)
 PASS  T5 mutated file: exit 2, 'MANIFEST MISMATCH', nothing written
 PASS  T7 device names: overlay/ addresses no port by a ttyUSB/ttyACM number
@@ -94,6 +94,7 @@ PASS  T7 device names: a planted /dev/ttyUSB3 is refused
 PASS  T8 gps-enable: data-profile choice, SUPL server choice, settings logic, session-limit bookkeeping
 PASS  T9 gnss-watch: one restart per limit, 30 s before it is due, not repeated after a failure
 PASS  T10 assist: orbit-file checks, week repair, injection decision, QMI framing, personality round trip
+PASS  T11 console font: the shipped map is the font's own table (623 mappings), and vconsole.conf names both
 ```
 
 There is no T6: the check that every binary a unit runs is provided by a package needs a

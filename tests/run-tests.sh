@@ -177,6 +177,22 @@ else
   bad "T10 assist: orbit-file assistance logic is wrong"; echo "$out"
 fi
 
+# --- T11: the console's Unicode map is the font's own table, and the console is told to use both --
+font=$repo/overlay/usr/share/kbd/consolefonts/ter-powerline-v20b-table.psf.gz
+map=$repo/overlay/usr/share/kbd/unimaps/ter-powerline-v20b.uni
+if python3 "$repo/scripts/psf-table-to-uni.py" "$font" > "$work/regenerated.uni" 2>"$work/uni.err" \
+   && cmp -s "$work/regenerated.uni" "$map"; then
+  n=$(grep -c '^0x' "$map")
+  if grep -qx "FONT=$(basename "$font")" "$repo/overlay/etc/vconsole.conf" \
+     && grep -qx "FONT_UNIMAP=/usr/share/kbd/unimaps/$(basename "$map")" "$repo/overlay/etc/vconsole.conf"; then
+    ok "T11 console font: the shipped map is the font's own table ($n mappings), and vconsole.conf names both"
+  else
+    bad "T11 console font: /etc/vconsole.conf does not name the shipped font and map"
+  fi
+else
+  bad "T11 console font: the shipped map is not what psf-table-to-uni.py makes from the shipped font"; cat "$work/uni.err"
+fi
+
 echo
 echo "run-tests: $pass passed, $fail failed, $skip skipped"
 [ "$fail" -eq 0 ]

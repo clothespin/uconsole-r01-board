@@ -8,7 +8,6 @@ fb9f4ec2df5301bd35f416384e103c012c5983024c49aa72fbbaf90177512caa 55676 644 firmw
 570ea2424ca742b83d7dfb48058d2979a3ce1e149a26488469400496a5031a94 479 644 overlay/etc/default/gpsd
 4275b8c94d0ce8c4bad45cb9d8443169be950448062d845b4f430f87a7ade8e5 584 644 overlay/etc/fstab
 87349f52d39f4773381ad38a108f673a02344b80754bc3b5b488697e41fae664 238 644 overlay/etc/iwd/main.conf
-752836ee94ed399f6475416c00f6464d4a04d728ce80cbc1a2513f97ece2baca 988 644 overlay/etc/kmscon/kmscon.conf
 eb8d71b55d0172fe5ed03f62cd88d3cc21b4f071ff8ffb3e636188cebdd660fe 179 644 overlay/etc/logrotate.d/uconsole-gnss
 1c575c48c73acb7c737cf6392067edf340dc3f0cc6f865bb38002c9e8f2e02cd 424 644 overlay/etc/profile.d/00-uconsole-status.sh
 a00ddc3cb7740ca0b6c73c5e30a85e8540924c37ff1336b1032acf019771682b 802 0440 overlay/etc/sudoers.d/zz-wheel-nopasswd
@@ -47,6 +46,7 @@ b56e666fb877b8bda2f3e1d715df79cb38aa15bc47a6b72fa0ae3c9fe31806e8 549 644 overlay
 b6ac5bc39377e44ee783dff946f6703a994f5eb31a438e69dc0735b40060d2e8 3 644 overlay/etc/uconsole-r01/wifi-power
 3fd52a94aa32d956ddf1c72ce6a60c4aa165bd848e6110d2b49647f9c439da18 5734 644 overlay/etc/udev/rules.d/70-uconsole-4g.rules
 fd8780041fffb61040923b35e7c5b9a4e80df3301658fa681a9d2486232a2603 1112 644 overlay/etc/udev/rules.d/71-uconsole-gps-usb.rules
+ca087b2c1b27bf87d3e7644a8182f328360b32b8c174dff0508c0320e26a98aa 105 644 overlay/etc/vconsole.conf
 387c60658a12d8eb3e3b76e9f06519dda47e4bfb66213049377fc867261ad676 1323 755 overlay/usr/bin/r01-4g-off
 cd6b875ffe8682190af72d643bf90c1fd99b632ced0da0c894218601a770736c 2138 755 overlay/usr/bin/r01-4g-on
 1641d426357a8af254123da1c12af9d45c280c6a24c7a3ab2a0fc99b211ce4f2 3824 755 overlay/usr/bin/r01-4g-power-cycle
@@ -96,3 +96,6 @@ c9d2691d0214ce1f87b33dbe6a21da3a4daf7f58fa0d371cf4e287eb7c7ea4b8 1635 755 overla
 f7fa2b0de18f6501b56038b32fe059a7870e54894329e4665ec4cc98e94bc727 875 755 overlay/usr/lib/uconsole-r01/screen-fill.py
 17b7dcfe462ac0b9e867422aa2c4d8e164d1a2161048a0582c9d57de064e571f 1117 755 overlay/usr/lib/uconsole-r01/wifi-power.sh
 ebf275b8ad9de753220137b4d91834de4fadc20c2399d8b5adcfe34651b12161 6022 755 overlay/usr/local/bin/uconsole-status
+db1c69015d88db4e7850ac39251e7f340c72658442b7fecdf5c055f1d72f28a8 4634 644 overlay/usr/share/kbd/consolefonts/ter-powerline-v20b-table.psf.gz
+8c7a77f89fcee71848b76c37be9a8e67ea93f768c98553f1325630af69473e0e 7751 644 overlay/usr/share/kbd/unimaps/ter-powerline-v20b.uni
+c14f8d795784a547ea35e69c51dee2957bb71a1cdb492ec5321e4b61d3d97630 4480 644 overlay/usr/share/licenses/uconsole-r01-board/ter-powerline.LICENSE

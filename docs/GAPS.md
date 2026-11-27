@@ -4,6 +4,11 @@
 > `uconsole-r01-rootfs-arch`, together with `scripts/check-execstart.sh`. Where an entry below
 > names `provision/packages.txt`, `provision/packages.lock` or that script, it means the file in
 > that repository. The entries themselves are unchanged.
+>
+> The same day the operator settled the panel console: the kernel's console with a login on tty1,
+> which is what the card runs, and no kmscon. `etc/kmscon/kmscon.conf` left the overlay, and the
+> console font, its Unicode map and `/etc/vconsole.conf` came in (they were copied into images by
+> the image builder from the lab tree until then).
 
 R3's brief is to surface gaps, not to close them: a gap closed by guesswork is a fact lost. Each
 entry below is what a command printed, what it means, and who can decide it. Nothing here is fixed
