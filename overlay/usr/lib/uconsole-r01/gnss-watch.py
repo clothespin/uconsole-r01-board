@@ -20,11 +20,14 @@ It never acts on "no satellites": with this antenna the first satellite can take
 minutes, and the old escalation (stop the engine after ten quiet minutes, every 30)
 threw away a satellite tracked for 20 minutes on 2026-11-25 10:13:53.
 
-The modem ends a GNSS session by itself 3000 s after it was started and cannot start
-another until it is power-cycled (4g-gps-enable.py has the measurements).  A session
-that is still alive restarts cleanly by AT, so this asks for that (``4g-gps-enable.py
---restart``) once the session is GNSS_SESSION_MAX seconds old, 2700 by default.  The
-restart also fetches fresh assistance data, and costs about 40 s without a stream.
+The modem ends the GNSS engine by itself 3000 s after the start that armed its limit and
+cannot start it again until it is power-cycled (4g-gps-enable.py has the measurements).
+Restarting the session earlier does not help - that was tried at 2700 s, 19 times, and 18
+times the engine died on schedule anyway.  What holds is having the engine switched off at
+the moment the limit runs out, so this calls ``4g-gps-enable.py --restart`` GNSS_RENEW_LEAD
+seconds (30) before the due time in /run/uconsole-4g/gnss-session, and that keeps the engine
+off until the limit has passed.  It costs about 50 s without a stream every 50 minutes, and
+the restart also fetches fresh assistance data.
 """
 import json
 import os
@@ -45,11 +48,16 @@ GIVE_TIME = ["/usr/bin/python3", "/usr/lib/uconsole-r01/4g-gps-enable.py", "--ti
 TIME_EVERY = 5            # samples between checks; it does nothing once the engine has the time
 SAMPLE = 12               # gpspipe -n: reports to read before deciding
 HEARTBEAT = 300.0
-# "<module session> <unix time of the start> <mode>", written by 4g-gps-enable.py.
+# "<module session> <unix time of the start> <mode> <unix time the modem's limit is due>",
+# written by 4g-gps-enable.py.  Without the fourth field the limit is taken as 3000 s after
+# the start.
 SESSION = "/run/uconsole-4g/gnss-session"
-SESSION_MAX = float(os.environ.get("GNSS_SESSION_MAX", "2700"))
+# Stop the engine this long before the limit is due; 0 switches the renewal off.
+RENEW_LEAD = float(os.environ.get("GNSS_RENEW_LEAD", "30"))
 RENEW = ["/usr/bin/python3", "/usr/lib/uconsole-r01/4g-gps-enable.py", "--restart"]
-RENEW_RETRY = 300.0       # seconds before a failed restart is tried again
+# A sample can take this long (gpspipe 25 s, a time check 60 s).  Within this distance of
+# the renewal the loop stops sampling and waits for it, so the stop cannot land late.
+SAMPLE_BUDGET = 90.0
 
 
 def log(msg):
@@ -143,17 +151,31 @@ def give_time():
         log(said)
 
 
-def session_age():
-    """Seconds since the running session was started, None if that is not on record."""
+def limit_due():
+    """Unix time at which the modem will end the running engine, None if not on record."""
     try:
-        return time.time() - float(pathlib.Path(SESSION).read_text().split()[1])
+        fields = pathlib.Path(SESSION).read_text().split()
+        return float(fields[3]) if len(fields) > 3 else float(fields[1]) + 3000.0
     except (OSError, IndexError, ValueError):
         return None
 
 
-def renew_session(age):
-    """Restart the session by AT before the modem ends it."""
-    log(f"session is {age:.0f} s old - restarting it before the modem's 3000 s limit")
+def renewal_in(now, due, done_for):
+    """Seconds from ``now`` until the session has to be renewed, None if there is nothing to do.
+
+    Nothing to do: no due time on record, the renewal switched off, this due time already
+    acted on (a restart that failed is not repeated - the record still shows the old due
+    time, and the silent-stream path below takes over), or the limit already in the past
+    (the engine is then dead or the record stale, and stopping it now would change nothing)."""
+    if due is None or RENEW_LEAD <= 0 or due == done_for or now >= due:
+        return None
+    return max(0.0, due - RENEW_LEAD - now)
+
+
+def renew_session(due):
+    """Restart the session by AT so that the engine is off when the modem's limit runs out."""
+    log(f"the modem's limit on this session is due in {due - time.time():.0f} s - "
+        "restarting the session across it")
     try:
         out = subprocess.run(RENEW, capture_output=True, text=True, timeout=180)
     except (subprocess.TimeoutExpired, OSError) as exc:
@@ -175,14 +197,16 @@ def main():
     last_state, last_beat = None, 0.0
     dead_samples = 0
     samples = 0
-    last_renew = 0.0
-    pathlib.Path("/run/uconsole-4g").mkdir(parents=True, exist_ok=True)
+    renewed_for = None
+    pathlib.Path(STATE).parent.mkdir(parents=True, exist_ok=True)
 
     while True:
-        age = session_age()
-        if age is not None and age >= SESSION_MAX and time.time() - last_renew >= RENEW_RETRY:
-            last_renew = time.time()
-            renew_session(age)
+        due = limit_due()
+        wait = renewal_in(time.time(), due, renewed_for)
+        if wait is not None and wait <= SAMPLE_BUDGET:
+            time.sleep(wait)
+            renewed_for = due
+            renew_session(due)
         state, detail = gps_state()
         now = time.time()
         try:
@@ -216,7 +240,9 @@ def main():
             log(f"state={state} (heartbeat) {detail}")
             last_beat = now
 
-        time.sleep(INTERVAL)
+        # Never sleep past the renewal: the stop has to land before the limit is due.
+        wait = renewal_in(time.time(), limit_due(), renewed_for)
+        time.sleep(INTERVAL if wait is None else min(INTERVAL, wait))
 
 
 if __name__ == "__main__":

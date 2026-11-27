@@ -65,7 +65,7 @@ d628dd41b5fd9e3b36fbb19bf4f669f3a8ba526824ac67cf4b7310e3b0c0aa40 2835 755 overla
 b87020ca01483ee26fe5bf4dae164ebc5efa81060409477956a3adb6671fa4f2 6124 755 overlay/usr/lib/uconsole-r01/4g-cycle.sh
 8c7df4eb54c048ebfa748204db2f27471c3daf9a354a359f6d9c088842819703 3218 755 overlay/usr/lib/uconsole-r01/4g-data.sh
 b36375aba9e437949c95360b4bbe0817f489fcd90a613d71ad874c901e1b9cbb 2566 755 overlay/usr/lib/uconsole-r01/4g-gnss-reset.sh
-a6c35d1c3640c3a08444f5a9564ecd711dfea99d794b747d3b1d3343f3140b7c 32781 755 overlay/usr/lib/uconsole-r01/4g-gps-enable.py
+5c70a2484a7adcc3e33f8044b9fb988f256b6377c38c097ef3d48408b0da600e 36293 755 overlay/usr/lib/uconsole-r01/4g-gps-enable.py
 93edbcf3f14cb5dd4700e68251798933d0637bf8df146a2739321721428647cb 8783 755 overlay/usr/lib/uconsole-r01/4g-gps-recover.py
 fd1ea7cb29fe1e3837e0ef2a9053aa3a130d9f24132b76229e2e42e6077a7933 8175 755 overlay/usr/lib/uconsole-r01/4g-power.sh
 b958a9647cd7353e4ad56db44951b691dcb899b34abd1f0dda59c141486ca4e2 5717 755 overlay/usr/lib/uconsole-r01/4g-watchdog.sh
@@ -83,7 +83,7 @@ a445e26ec70ca8d494f9cd3bf9ba373883ec936b21522950303d600ff5e575d2 6166 755 overla
 a637f4efe7d27e3358512b62c83d70e57dee4354860234d6d1cc38955e41948d 2408 755 overlay/usr/lib/uconsole-r01/gnss-sim.py
 843bb87e0caa145a2cdd0eda870554d49550845fad6bb134ab337b0b79f6e096 4785 755 overlay/usr/lib/uconsole-r01/gnss-sky.py
 881e5e2489bde2be3cb06f8424d90d1d58aaa720dd279138ee1e0d408d104d2f 6935 755 overlay/usr/lib/uconsole-r01/gnss-soak.py
-4ee2b12e00127863b64d6807425cb97a5c0f370fead7c9480a532aa9dcb5aca7 9459 755 overlay/usr/lib/uconsole-r01/gnss-watch.py
+2118ff55ba2e909e7ed3c218f06285a5433014063c33cfd980cd139cd8dc52c2 11026 755 overlay/usr/lib/uconsole-r01/gnss-watch.py
 108c714f94a3a0fdf25396973ea6205c69d850cf687e91289f9e76a943455c78 3598 755 overlay/usr/lib/uconsole-r01/gnss-watch.sh
 c3dd4e2822881d96baeae5111715a7adf719b8f8416655873b7bbf46479c41c4 492 755 overlay/usr/lib/uconsole-r01/gps-usb-scan.sh
 e127ab7f43cea80534c95366bd48223de19932007d02861a609eeea2fa17e7a0 3335 755 overlay/usr/lib/uconsole-r01/gpsd-device.sh

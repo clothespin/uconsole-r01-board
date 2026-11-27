@@ -163,10 +163,17 @@ else
 fi
 
 # --- T8: GNSS start logic against captured modem replies -------------------------------------------
-if out=$(python3 "$repo/tests/test-gps-enable.py" 2>&1); then
-  ok "T8 gps-enable: data-profile choice, SUPL server choice and settings logic"
+if out=$(UC_R01_TEST_TMP="$work" python3 "$repo/tests/test-gps-enable.py" 2>&1); then
+  ok "T8 gps-enable: data-profile choice, SUPL server choice, settings logic, session-limit bookkeeping"
 else
   bad "T8 gps-enable: logic disagrees with the captured modem replies"; echo "$out"
+fi
+
+# --- T9: the watcher renews the session across the modem's limit, once, never late -----------------
+if out=$(UC_R01_TEST_TMP="$work" python3 "$repo/tests/test-gnss-watch.py" 2>&1); then
+  ok "T9 gnss-watch: one restart per limit, 30 s before it is due, not repeated after a failure"
+else
+  bad "T9 gnss-watch: renewal timing is wrong"; echo "$out"
 fi
 
 echo

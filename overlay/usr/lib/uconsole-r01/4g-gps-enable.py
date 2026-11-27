@@ -56,13 +56,23 @@ Things this modem does that the usual recipes miss:
   address is selected; and when the server cannot be reached the modem searches
   unassisted, so asking for assistance costs nothing.  GPS_SUPL_HOST= (empty)
   turns assistance off: SUPL tells the server which cell the modem is on.
-* The modem ends a session by itself 3000 s after AT+CGPS=1 (15 of 15 sessions
+* The modem ends the engine by itself 3000 s after AT+CGPS=1 (15 of 15 sessions
   on 2026-11-25/26, one timed to the second): the engine is switched off, no URC
   is sent, ``AT+CGPS?`` keeps answering ``1,x``, AT+CGPS=0 answers OK without
-  effect and AT+CGPS=1 answers ERROR.  A session that is still alive can be
-  stopped (URC ``+CGPS: 0``) and started again by AT, which keeps what the
-  engine has learned; ``--restart`` does that, and uconsole-gnss-watch calls it
-  before the limit.  The start time is in /run/uconsole-4g/gnss-session.
+  effect and AT+CGPS=1 answers ERROR, until the module is power-cycled.  A
+  session that is still alive can be stopped (URC ``+CGPS: 0``) and started
+  again by AT, which keeps what the engine has learned.
+* Stopping and starting does NOT reset that limit.  From 2026-11-26 12:27 to
+  2026-11-27 05:54 UTC the session was restarted 19 times at about 2700 s, and
+  18 times the engine still went silent 3000 s after the first start of that
+  module session.  The one restart that held had the engine switched off at the
+  instant an earlier start's 3000 s ran out, and a deliberate stop 30 s before
+  that instant with the start 20 s after it held as well (2026-11-27 07:17:57
+  UTC).  So this is treated as one timer: armed by the first start after a
+  module boot or after its own expiry, not moved by later starts, harmless when
+  it runs out with the engine off.  /run/uconsole-4g/gnss-session records when
+  it is due, ``--restart`` near that time keeps the engine off until it has
+  passed, and uconsole-gnss-watch calls ``--restart`` shortly before it.
 * NMEA flowing is not evidence that the engine runs: the boot output above, and
   a stopped engine, both produce empty GGA/RMC.  Silence is the abnormal state.
 * The ports are the udev names /dev/sim7600/at and /dev/sim7600/nmea, which
@@ -80,7 +90,9 @@ not had it yet (exit 0: given now or earlier, 1: not possible yet).
 With ``--restart`` it ends the running session and starts a new one (exit 0:
 restarted, 1: no AT port, 2: the modem did not stop the session - the state
 described above, 4: the SUPL server address changed, so the module has to
-restart; restart this unit).
+restart; restart this unit).  If the modem's limit is due within
+GPS_LIMIT_HOLD_MAX seconds of the stop, the new session starts
+GPS_LIMIT_CLEARANCE seconds after the due time instead of after the usual gap.
 
 Exit 0: engine running and NMEA flowing.  Exit 1: no AT port, or no NMEA after
 the start.  Exit 2: wedged (engine on, port silent) - needs a module power cycle,
@@ -116,6 +128,12 @@ SUPL_HOST = os.environ.get("GPS_SUPL_HOST", "supl.google.com").strip()
 SUPL_PORT = int(os.environ.get("GPS_SUPL_PORT", "7276"))
 # AT manual 17.2.1: after a session is closed the module needs 2-30 s before the next.
 STOP_START_GAP = float(os.environ.get("GPS_STOP_START_GAP", "30"))
+# The modem's own limit on the engine (module docstring).  A restart that stops the engine
+# less than LIMIT_HOLD_MAX seconds before the limit is due starts it again LIMIT_CLEARANCE
+# seconds after the due time: measured with a stop 30 s before and a start 20 s after.
+SESSION_LIMIT = float(os.environ.get("GPS_SESSION_LIMIT", "3000"))
+LIMIT_HOLD_MAX = float(os.environ.get("GPS_LIMIT_HOLD_MAX", "120"))
+LIMIT_CLEARANCE = float(os.environ.get("GPS_LIMIT_CLEARANCE", "15"))
 
 
 def open_raw(dev):
@@ -164,7 +182,9 @@ AT_PORT = "/dev/sim7600/at"
 NMEA_PORT = "/dev/sim7600/nmea"
 # "<module session> <time given> <source>": which module session has the time.
 TIME_RECORD = "/run/uconsole-4g/gnss-time"
-# "<module session> <unix time of AT+CGPS=1> <mode>": the running GNSS session.
+# "<module session> <unix time of AT+CGPS=1> <mode> <unix time the modem's limit is due>":
+# the running GNSS session.  A record without the fourth field was written before the due
+# time was kept; its start is then taken as the start that armed the limit.
 SESSION_RECORD = "/run/uconsole-4g/gnss-session"
 
 
@@ -534,21 +554,49 @@ def session_known():
         return False
 
 
+def recorded_due():
+    """When the modem's limit on the engine is due, from the record of this module session;
+    None if there is no such record."""
+    try:
+        fields = pathlib.Path(SESSION_RECORD).read_text().split()
+        if fields[0] != session_id() or not fields[0]:
+            return None
+        return float(fields[3]) if len(fields) > 3 else float(fields[1]) + SESSION_LIMIT
+    except (OSError, IndexError, ValueError):
+        return None
+
+
+def limit_due(start):
+    """When the modem will end the engine, for a session started at ``start``.
+
+    The limit runs from the start that armed it and a later start does not move it
+    (module docstring): while the recorded due time is still ahead it stands, and only a
+    start after it - or in a new module session - arms the limit again."""
+    due = recorded_due()
+    return due if due is not None and start < due else start + SESSION_LIMIT
+
+
 def start_engine(fd):
     """Start a session: assisted (UE-based) when a SUPL host is set, plain otherwise or
-    when the modem refuses the assisted form.  Records when it started."""
+    when the modem refuses the assisted form.  Records when it started and when the
+    modem's limit is due."""
     mode = "1,2" if SUPL_HOST else "1"
+    # The time before the command: the modem arms its limit somewhere between here and the
+    # reply, and the earlier value errs towards stopping the engine too early, not too late.
+    asked = time.time()
     reply = cmd(fd, f"AT+CGPS={mode}", 8.0)
     print(f"CGPS={mode} ->", said(reply))
     if mode != "1" and "OK" not in lines(reply):
         mode = "1"
+        asked = time.time()
         reply = cmd(fd, "AT+CGPS=1", 6.0)
         print("CGPS=1 ->", said(reply))
     if "OK" in lines(reply):
         try:
+            due = limit_due(asked)      # read before the record is replaced
             record = pathlib.Path(SESSION_RECORD)
             record.parent.mkdir(parents=True, exist_ok=True)
-            record.write_text(f"{session_id()} {int(time.time())} {mode}\n")
+            record.write_text(f"{session_id()} {int(asked)} {mode} {int(due)}\n")
         except OSError as exc:
             print(f"warning: cannot write {SESSION_RECORD}: {exc}", file=sys.stderr)
     time.sleep(5)   # let it start searching before configuring it
@@ -576,7 +624,15 @@ def restart_session(fd):
               "restart uconsole-4g-gps")
         return 4
     choose_socket_profile(fd, wait=0.0)
-    time.sleep(max(0.0, STOP_START_GAP - (time.time() - stopped)))
+    start_at = stopped + STOP_START_GAP
+    due = recorded_due()
+    if due is not None and 0 <= due - stopped <= LIMIT_HOLD_MAX:
+        # The modem's limit runs out while the engine is off, which is the only way a
+        # restart outlives it (module docstring): wait it out before starting again.
+        print(f"the modem's limit is due {due - stopped:.0f} s after the stop - starting again "
+              f"{LIMIT_CLEARANCE:.0f} s after it")
+        start_at = max(start_at, due + LIMIT_CLEARANCE)
+    time.sleep(max(0.0, start_at - time.time()))
     start_engine(fd)
     return 0
 
@@ -698,8 +754,10 @@ def main():
                 print("engine already running and streaming - leaving it alone")
                 fresh = False
             else:
-                # Its age is unknown, so the 3000 s limit cannot be anticipated, and it may
-                # be unassisted.  A live session stops and starts cleanly (module docstring).
+                # It may be unassisted, and nothing records when it armed the modem's limit:
+                # the due time written after this restart assumes the limit is armed now.
+                # If the engine dies earlier than that, uconsole-gnss-recover deals with it.
+                # A live session stops and starts cleanly (module docstring).
                 print("engine running, but not started here - restarting the session")
                 rc = restart_session(fd)
                 if rc == 2:
