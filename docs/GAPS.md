@@ -15,7 +15,7 @@ package dirs under `var/lib/pacman/local`): **2 gaps**, reproduced in full at th
 ## G1 — closed: the vendor display daemon is no longer shipped
 
 This entry recorded that `devterm-r01-dispfd-daemon.service` ran `/usr/local/bin/r01-dispfd-daemon.elf`,
-a vendor userspace binary this repo may not carry. The unit left the overlay in `e624b76`; nothing
+a vendor userspace binary this repo may not carry. The unit left the overlay in `a0a4b96`; nothing
 here starts the daemon any more. (The lab card still has the binary under `/usr/local/bin`: it came
 with the captured base rootfs, not from this repo.)
 
