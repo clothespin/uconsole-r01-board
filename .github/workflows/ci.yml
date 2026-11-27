@@ -1,7 +1,7 @@
 name: ci
 
 # docs/design-repos.md §5.2 (jobs), §5.7 (permissions). R3 gave `lint`, `firmware` and `secrets`
-# bodies. `provision`, `selftest-qemu` and `lint-release` are still present but disabled with
+# bodies; `tests` runs tests/run-tests.sh. `provision`, `selftest-qemu` and `lint-release` are still present but disabled with
 # `if: ${{ false }}` — a job with no body must not report green, because a green run means the job's
 # stated assertion and nothing more (§5.1 rule 2, §5.6). They need `provision/provision.sh` and
 # `selftest/`, which do not exist yet (docs/GAPS.md G5).
@@ -40,10 +40,22 @@ jobs:
       - name: shellcheck (this repo's own scripts)
         run: |
           set -eu
-          # overlay/ is excluded on purpose: its files are byte-identical to the ones the card runs
-          # (tests/run-tests.sh T4), so reformatting them for a linter would break that equality.
-          # scripts/, tests/ and ci/ are ours and must be clean.
+          # overlay/ is not linted here: scripts/, tests/ and ci/ are this repo's tooling and must
+          # be clean; the overlay's scripts are checked by what they do (tests/run-tests.sh).
           shellcheck -S warning scripts/*.sh tests/*.sh
+
+  tests:
+    needs: lint
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - name: tests/run-tests.sh (installer, manifest, device names, GNSS logic)
+        run: |
+          set -eu
+          # T4 and T6 need trees a runner does not have (a captured and a provisioned rootfs) and
+          # report themselves as skipped; everything else runs: apply/idempotence/refusal of a
+          # mutated file, the device-name check, and the offline checks of the GNSS scripts.
+          UC_R01_SCRATCH="$RUNNER_TEMP" UC_R01_PROVISIONED_ROOTFS=/nonexistent tests/run-tests.sh
 
   firmware:
     needs: lint

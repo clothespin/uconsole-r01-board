@@ -9,26 +9,15 @@ Re-run the check that produces G1–G3:
 ```
 scripts/check-execstart.sh --sysroot <provisioned rootfs with overlay applied>
 ```
-Last run (2026-11-23) against the lab's provisioned rootfs (`$HOME/projects/uconsole-r01-arch/export`, 208
+Last run (2026-11-27) against the lab's provisioned rootfs (`uconsole-r01-arch/export`, 208
 package dirs under `var/lib/pacman/local`): **2 gaps**, reproduced in full at the bottom.
 
-## G1 — `devterm-r01-dispfd-daemon.service` runs a binary this repo may not ship
+## G1 — closed: the vendor display daemon is no longer shipped
 
-`overlay/etc/systemd/system/devterm-r01-dispfd-daemon.service` has
-`ExecStart=/usr/local/bin/r01-dispfd-daemon.elf`. The ELF is a **vendor userspace binary**: it is
-installed on the card by the lab's `scripts/overlay_rootfs.sh` from
-`harvest/userspace/r01-dispfd-daemon.elf`, it belongs to no package, and `audit-licence.md` row 18
-puts vendor userspace at *do-not-ship*. `design-repos.md` §2.3 additionally forbids any binary in
-this repo other than the three firmware files.
-
-So with the overlay applied to a freshly provisioned rootfs, the unit fails at start: the binary is
-absent. What this breaks is the display daemon (screen blanking/power control on the panel), not
-boot.
-
-Decision needed, and it is not this repo's to make: either V1 drops the unit (and the panel keeps
-whatever the kernel's fb driver gives it), or the daemon's provenance is resolved to a
-redistributable form (a licence, or a user-supplied blob at install time). Until then, the honest
-status of an image built from this repo is "no dispfd daemon".
+This entry recorded that `devterm-r01-dispfd-daemon.service` ran `/usr/local/bin/r01-dispfd-daemon.elf`,
+a vendor userspace binary this repo may not carry. The unit left the overlay in `e624b76`; nothing
+here starts the daemon any more. (The lab card still has the binary under `/usr/local/bin`: it came
+with the captured base rootfs, not from this repo.)
 
 ## G2 — `gpsd` is needed, and is in neither `provision.sh` nor the provisioned rootfs
 
@@ -47,23 +36,30 @@ and the gap is on the provisioning side (the lab script), plus a decision:
 `provision.sh`/`mkrootfs.sh` do not exist in this repo yet (they are the `provision` CI
 job's job, §5.2).
 
-`clatd` was the other half of this entry until the data path became RNDIS-only: with the
-module running PDP and NAT itself there is no 464XLAT CLAT, so `clatd.service`,
-`clat-setup.py` and `clat-preclean.sh` are gone and nothing needs the package.
+`clatd` was the other half of this entry until the data path became RNDIS-only: `clatd.service`,
+`clat-setup.py` and `clat-preclean.sh` are gone and nothing needs the package. (It was never
+needed for the reason given at the time: measured 2026-11-27, the SIM's own APN is dual-stack and
+the RNDIS firmware sends IPv4 through it untranslated; the IPv6-only bearer was the modem's
+built-in default profile.)
+
+How the card has `gpsd` today: `uconsole-r01-image` lays `vendor/rootfs-extras.tar.zst` into the
+image - files taken out of the `gpsd`, `libgpiod`, `iw`, `parted` and `bluez-libs` packages.
+Measured on the card 2026-11-27: `/usr/bin/gpsd`, `gpspipe`, `gpioset` and `iw` exist and are
+owned by no package, so `pacman` neither knows nor updates them. See G9.
 
 ## G3 — `ssh-watch.service` ships, its script `ssh-watch.sh` does not
 
 `overlay/etc/systemd/system/ssh-watch.service` has `ExecStart=/usr/lib/uconsole-r01/ssh-watch.sh`.
 That path exists nowhere: not in the lab's `rootfs/`, not in the provisioned rootfs, not in this
-overlay. The script that the card runs is `$HOME/projects/uconsole-r01-arch/diag/ssh-watch.sh`,
+overlay. The script that the card runs is `diag/ssh-watch.sh` in the lab tree,
 installed to the device by the card writer, which is why `rootfs/` never had it (the same shape as
 `r01-console-unblank.sh`, `audit-scaffolding.md` §10).
 
 `Restart=always` + `RestartSec=5` means the unit sits in a restart loop, sampling nothing. Cheapest
 correct fix: copy `diag/ssh-watch.sh` into `overlay/usr/lib/uconsole-r01/` (it is the script the
-device actually runs, and `diag/` is authoritative) or drop the unit. Not done here because it
-would make the overlay differ from the captured `rootfs/` this repo's test compares against, and
-that disagreement is a decision, not an edit.
+device actually runs, and `diag/` is authoritative) or drop the unit. Still open on 2026-11-27:
+it is a diagnostic from the sshd investigation, and whether diagnostics ship at all is being
+decided separately (D25: an optional set, not the default image).
 
 ## G4 — closed: `qmicli` is no longer needed, the data path is RNDIS
 
@@ -72,9 +68,10 @@ This entry recorded that `overlay/usr/lib/uconsole-r01/4g-data.sh` and `4g-watch
 rootfs had none (`export/usr/bin/qmicli` → `ABSENT`).
 
 The module now runs ClockworkPi's RNDIS firmware (1e0e:9011), which does PDP, NAT and dual-stack
-DHCP itself, so the QMI path and the 464XLAT CLAT that covered the factory firmware's IPv6-only PDP
-were removed from this repo: nothing calls `qmicli`, `clatd`, `tayga` or `nft` any more. The gap the
-check could not see no longer exists.
+DHCP itself, so the QMI data path and the 464XLAT CLAT were removed from this repo: nothing calls
+`qmicli`, `clatd`, `tayga` or `nft` any more. The gap the check could not see no longer exists.
+`4g-assist.py` does speak QMI - to give the GNSS engine an orbit file - but with its own few
+dozen lines of framing on `/dev/sim7600/qmi`, not through `libqmi`.
 
 ## G5 — `packages.lock` has no generator script
 
@@ -101,8 +98,8 @@ differ from the card in `/usr/lib/firmware/ap6256/`.**
 `overlay/etc/systemd/system/sockets.target.wants/systemd-userdbd.socket` are symlinks dated
 `Aug 26 11:28` — the base image, before any uConsole work (measured with `ls -la` on the lab tree;
 every other file in the overlay carries a Nov 17–22 timestamp). They are in the overlay because the
-captured tree has them, and shipping them keeps the overlay exactly equal to that tree, which is
-what `tests/run-tests.sh` T4 asserts. They are not ours; `remote-fs.target` in particular is
+captured tree has them, and shipping them kept the overlay exactly equal to that tree while
+`tests/run-tests.sh` T4 still compared against it. They are not ours; `remote-fs.target` in particular is
 unexplained by anything in `audit-scaffolding.md`, which recorded it as an open question and
 guessed it might be `uconsole-4g-power.service` (it is not). A base-image upgrade may make them
 redundant.
@@ -113,6 +110,29 @@ redundant.
 distro default — the `gpsd` package is not in the provisioned rootfs at all (G2), so nothing else
 could have written it. It is harmless today (gpsd ignores a config it is not running), and it
 becomes load-bearing the moment G2 is fixed.
+
+## G9 — three packages the overlay's scripts need are in no package list
+
+`scripts/check-execstart.sh` only reads `Exec*=` lines, so it cannot see what a script calls.
+Found by grep on 2026-11-27, and checked against `provision/packages.txt`, `packages.lock` and the
+card:
+
+| needs | used by | in `packages.txt` / `.lock` | on the card |
+|---|---|---|---|
+| `gpioset` (`libgpiod`, v2 syntax) | `4g-power.sh` and six other scripts - without it the module cannot be powered | no / no | `/usr/bin/gpioset`, owned by no package (G2) |
+| `iw` | `wifi-power.sh` | no / no | `/usr/bin/iw`, owned by no package (G2) |
+| `logrotate` | `etc/logrotate.d/uconsole-gnss` | no / no | not installed: the three logs it names are never rotated |
+
+An image provisioned from `packages.txt` alone would have a 4G stack that cannot power its module.
+The fix belongs with the provisioner (G5): the three names go into `packages.txt` when the script
+that consumes it exists, so that they arrive as packages.
+
+## G10 — units and scripts that only make sense on the lab bench still ship
+
+About 27 of the overlay's files are measurement tools (`gnss-soak`, `gnss-bisect`, `power-sweep`,
+`s2idle-test`, `gnss-boot-watch.service` and so on); 14 of them are referenced by nothing. Decision
+D25 (2026-11-26) moves them to an optional set and keeps only the status and on/off commands in
+the default image. Not done yet.
 
 ## The check's output, last run
 
@@ -129,15 +149,20 @@ etc/systemd/system/gpsd.service.d/10-uconsole-4g.conf /bin/sh                   
 etc/systemd/system/gpsd.service.d/10-uconsole-4g.conf /usr/bin/gpsd                      NOT PROVIDED
 etc/systemd/system/gpsd.service.d/10-uconsole-4g.conf /usr/lib/uconsole-r01/gpsd-device.sh overlay
 etc/systemd/system/ssh-watch.service         /usr/lib/uconsole-r01/ssh-watch.sh NOT PROVIDED
+etc/systemd/system/uconsole-4g-assist.service /usr/bin/python3                   package python
+etc/systemd/system/uconsole-4g-assist.service /usr/lib/uconsole-r01/4g-assist.py overlay
 etc/systemd/system/uconsole-4g-data.service  /usr/lib/uconsole-r01/4g-data.sh   overlay
 etc/systemd/system/uconsole-4g-data.service  /usr/lib/uconsole-r01/4g-data.sh   overlay
 etc/systemd/system/uconsole-4g-gps.service   /usr/bin/python3                   package python
 etc/systemd/system/uconsole-4g-gps.service   /usr/lib/uconsole-r01/4g-gps-enable.py overlay
 etc/systemd/system/uconsole-4g-power.service /usr/lib/uconsole-r01/4g-power.sh  overlay
+etc/systemd/system/uconsole-4g-power.service /bin/sh                            package bash (base, in packages.lock)
 etc/systemd/system/uconsole-4g-power.service /usr/lib/uconsole-r01/4g-power.sh  overlay
 etc/systemd/system/uconsole-4g-watchdog.service /usr/lib/uconsole-r01/4g-watchdog.sh overlay
 etc/systemd/system/uconsole-battery-log.service /usr/lib/uconsole-r01/battery-log.sh overlay
 etc/systemd/system/uconsole-gnss-accept.service /usr/bin/r01-gnss-gate             overlay
+etc/systemd/system/uconsole-gnss-recover.service /usr/bin/python3                   package python
+etc/systemd/system/uconsole-gnss-recover.service /usr/lib/uconsole-r01/4g-gps-recover.py overlay
 etc/systemd/system/uconsole-gnss-soak.service /usr/bin/python3                   package python
 etc/systemd/system/uconsole-gnss-soak.service /usr/lib/uconsole-r01/gnss-soak.py overlay
 etc/systemd/system/uconsole-gnss-watch.service /usr/bin/python3                   package python

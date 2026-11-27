@@ -17,8 +17,9 @@
 # while another function owns it, so uart0 is unbound first.  (Preferred fix is
 # &uart0 { status = "disabled" } in the DT; see docs/12-4g-modem.md.)
 #
-# Verified on #85/#86: modem enumerates as 1e0e:9001 about 8-15 s later,
-# five serial ports bound by the option driver.  Idempotent: re-running only re-pulses
+# Verified on #85/#86: the modem enumerates about 8-15 s later - as 1e0e:9011, or as 1e0e:9001
+# if it was never switched (uconsole-4g-assist then switches it) - with five serial ports bound
+# by the option driver.  Idempotent: re-running only re-pulses
 # RESET, which the module tolerates.
 set -u
 

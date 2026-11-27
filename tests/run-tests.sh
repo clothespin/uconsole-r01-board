@@ -1,32 +1,38 @@
 #!/usr/bin/env bash
-# Tests for the overlay, the manifest and the installer. Runs entirely in scratch space (never
-# /tmp: the per-uid tmpfs quota has killed long runs here), needs no board and no root.
+# Tests for the overlay, the manifest and the installer. Needs no board and no root; works in a
+# scratch directory that is removed afterwards.
 #
 #   tests/run-tests.sh [--lab-rootfs <captured rootfs dir>] [--provisioned-rootfs <dir>]
 #
-# --lab-rootfs defaults to $UC_R01_LAB_ROOTFS, then to the lab tree's captured rootfs. The shipped
-# paths are diffed against it, so "the overlay is what the card runs" becomes a test result rather
-# than a claim; if the tree is absent that one test is skipped and says so.
+# Scratch: $UC_R01_SCRATCH, else `.scratch` next to this repo (not /tmp by default: on the build
+# host /tmp is a tmpfs with a per-user quota that has killed long runs).
 #
-# --provisioned-rootfs is the rootfs the image is built from, with its pacman database (the lab's
-# `export`, 199 packages). T6 needs it and cannot use --lab-rootfs: the captured tree has 136
-# packages and no `python`, so every `/usr/bin/python3` there would read as a gap that the real
-# build does not have.
+# --lab-rootfs (or $UC_R01_LAB_ROOTFS) names a rootfs captured off a card; T4 then diffs every
+# shipped path against it. There is no default any more: the capture in the lab tree was the
+# reference while the overlay was being lifted out of it (2026-11-23, 94/94 identical), and it has
+# not been the card's content since the image builder started laying this overlay in by manifest
+# (uconsole-r01-image verify-image.sh re-checks every overlay file inside the built image). Without
+# a capture T4 is skipped and says so.
+#
+# --provisioned-rootfs (or $UC_R01_PROVISIONED_ROOTFS, else `uconsole-r01-arch/export` next to this
+# repo) is the rootfs the image is built from, with its pacman database. T6 needs it and is
+# skipped without it.
 set -uo pipefail
 
 repo=$(cd "$(dirname "${BASH_SOURCE[0]}")/.." && pwd)
-scratch=${UC_R01_SCRATCH:-$HOME/projects/.scratch}
-lab=${UC_R01_LAB_ROOTFS:-$HOME/projects/uconsole-r01-arch/rootfs}
-prov=${UC_R01_PROVISIONED_ROOTFS:-$HOME/projects/uconsole-r01-arch/export}
+scratch=${UC_R01_SCRATCH:-$(dirname "$repo")/.scratch}
+lab=${UC_R01_LAB_ROOTFS:-}
+prov=${UC_R01_PROVISIONED_ROOTFS:-$(dirname "$repo")/uconsole-r01-arch/export}
 while [ $# -gt 0 ]; do
   case "$1" in
     --lab-rootfs) lab=${2:?}; shift 2 ;;
     --provisioned-rootfs) prov=${2:?}; shift 2 ;;
-    -h|--help) sed -n '2,15p' "${BASH_SOURCE[0]}" | sed 's/^# \{0,1\}//'; exit 0 ;;
+    -h|--help) sed -n '2,19p' "${BASH_SOURCE[0]}" | sed 's/^# \{0,1\}//'; exit 0 ;;
     *) echo "run-tests: unknown argument $1" >&2; exit 64 ;;
   esac
 done
 
+mkdir -p "$scratch"
 work=$(mktemp -d "$scratch/r3-tests.XXXXXX")
 trap 'rm -rf "$work"' EXIT
 pass=0; fail=0; skip=0
@@ -83,8 +89,10 @@ else
   bad "T3 apply over a populated root exited non-zero"; echo "$out"
 fi
 
-# --- T4: shipped paths are byte-identical to the captured rootfs ---------------------------------
-if [ -d "$lab/etc/systemd/system" ]; then
+# --- T4: shipped paths are byte-identical to a captured rootfs, when one is given ----------------
+if [ -z "$lab" ]; then
+  skipit "T4 diff vs a captured rootfs (none given: --lab-rootfs)"
+elif [ -d "$lab/etc/systemd/system" ]; then
   diffs=0
   checked=0
   while read -r _sha _size _mode path; do

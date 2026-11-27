@@ -31,7 +31,7 @@ ac97b490aff9759da03c87388eee043609fb170695cd41924b65ce275f95a757 1681 644 overla
 22fce6416d039af8bc42921c83cca31e7d80a9cc44d0819c911cac898635b8b2 1862 644 overlay/etc/systemd/system/uconsole-4g-power.service
 042e1acdc3cba251c54ec772541bc957c5e2096be0dde4ddd7ad7e5ff8fb4074 555 644 overlay/etc/systemd/system/uconsole-4g-watchdog.service
 08860ce79a6b28b3b99c21804de4019e9ded5780f3a3f2307088313b63d7c748 249 644 overlay/etc/systemd/system/uconsole-4g-watchdog.timer
-af61a786ae59cc6904dc7f6f4e1db9b2c6a1112527c0bfa5ec2b48d0b8842411 1333 644 overlay/etc/systemd/system/uconsole-4g.target
+350a3e55dccf2f0fb86491f90120df85e9c0831fbf62bec5b63dfab6e19541e0 1367 644 overlay/etc/systemd/system/uconsole-4g.target
 7008dfa5bae1f899074c2b37e924d7d636f682a901b0a8a47b61d66d7836da83 144 644 overlay/etc/systemd/system/uconsole-battery-log.service
 9d2e1cd9d273d52190ddc795a2856232c3440e58cd87b324464ff884b867be9a 161 644 overlay/etc/systemd/system/uconsole-battery-log.timer
 19d54ee425083028b3374ea67e4d3acee3ad3b3c67436458041299173c98ecbc 975 644 overlay/etc/systemd/system/uconsole-gnss-accept.service
@@ -69,7 +69,7 @@ b87020ca01483ee26fe5bf4dae164ebc5efa81060409477956a3adb6671fa4f2 6124 755 overla
 b36375aba9e437949c95360b4bbe0817f489fcd90a613d71ad874c901e1b9cbb 2566 755 overlay/usr/lib/uconsole-r01/4g-gnss-reset.sh
 5c70a2484a7adcc3e33f8044b9fb988f256b6377c38c097ef3d48408b0da600e 36293 755 overlay/usr/lib/uconsole-r01/4g-gps-enable.py
 93edbcf3f14cb5dd4700e68251798933d0637bf8df146a2739321721428647cb 8783 755 overlay/usr/lib/uconsole-r01/4g-gps-recover.py
-fd1ea7cb29fe1e3837e0ef2a9053aa3a130d9f24132b76229e2e42e6077a7933 8175 755 overlay/usr/lib/uconsole-r01/4g-power.sh
+b44cdb2e76c7924a054b65f0bdef5d815544fde62afe2c559d2352c525a0948c 8269 755 overlay/usr/lib/uconsole-r01/4g-power.sh
 38484987a06a9442bf26efa29299df77ae9a9f891c944b7553103127aa2926d6 6617 755 overlay/usr/lib/uconsole-r01/4g-watchdog.sh
 98e9f2b8f259d20348b85da7ce3a47eb5328a8fde0af594b914f72ce7c94047c 2499 755 overlay/usr/lib/uconsole-r01/at.sh
 3b62c79f91f5cc0a723680c98959066526ac9a8b595b6070211a4297b589367f 577 755 overlay/usr/lib/uconsole-r01/battery-log.sh
