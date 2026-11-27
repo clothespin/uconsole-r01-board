@@ -1,19 +1,9 @@
-# Build outputs: everything here is reproducible from tracked content plus the pinned inputs
-# (packages.lock, mirrorlist.pin, the base rootfs tarball by sha256).
-
-# rootfs-arch-<tag>.tar.zst and its checksum, produced by provision/mkrootfs.sh
+# Scratch and build products are never tracked. A root filesystem built with these files is the
+# product of a distribution's repository (uconsole-r01-rootfs-<distro>), not of this one.
+.scratch/
 *.tar.zst
-*.tar.zst.sha256
-rootfs/
-out/
-
-# pacman package cache from the provision job (§5.5 caches it in CI, never here)
-pkgcache/
-pacman-cache/
-
-# QEMU scratch from ci/qemu-selftest.sh
-*.qcow2
 *.img
+__pycache__/
 
 # first-boot state must never be capturable by accident (§2.3). These are *device* files, not repo
 # files: if one is ever written into overlay/ here, `lint`/`secrets` must still fail, so this is a

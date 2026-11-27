@@ -10,8 +10,8 @@
 #   2. After writing, each installed file is verified again, in the target.
 #   3. Applying twice is a no-op: files are overwritten with identical content and modes are reset.
 #
-# The overlay carries files only. Unit enablement (the `systemctl enable/disable` list) belongs to
-# provisioning, not here; see provision/packages.txt and docs/GAPS.md.
+# The overlay carries files only. Unit enablement (the `systemctl enable/disable` list) and the
+# packages these files need belong to each distribution's provisioner, not here; see docs/GAPS.md.
 set -euo pipefail
 
 usage() { sed -n '2,15p' "${BASH_SOURCE[0]}" | sed 's/^# \{0,1\}//'; }

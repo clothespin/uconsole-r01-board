@@ -2,7 +2,7 @@
 # Tests for the overlay, the manifest and the installer. Needs no board and no root; works in a
 # scratch directory that is removed afterwards.
 #
-#   tests/run-tests.sh [--lab-rootfs <captured rootfs dir>] [--provisioned-rootfs <dir>]
+#   tests/run-tests.sh [--lab-rootfs <captured rootfs dir>]
 #
 # Scratch: $UC_R01_SCRATCH, else `.scratch` next to this repo (not /tmp by default: on the build
 # host /tmp is a tmpfs with a per-user quota that has killed long runs).
@@ -14,19 +14,17 @@
 # (uconsole-r01-image verify-image.sh re-checks every overlay file inside the built image). Without
 # a capture T4 is skipped and says so.
 #
-# --provisioned-rootfs (or $UC_R01_PROVISIONED_ROOTFS, else `uconsole-r01-arch/export` next to this
-# repo) is the rootfs the image is built from, with its pacman database. T6 needs it and is
-# skipped without it.
+# There is no T6 here any more: the check that every binary a unit runs is provided by a package
+# needs a distribution's package list, so it lives in uconsole-r01-rootfs-arch. The numbers of the
+# other tests are unchanged.
 set -uo pipefail
 
 repo=$(cd "$(dirname "${BASH_SOURCE[0]}")/.." && pwd)
 scratch=${UC_R01_SCRATCH:-$(dirname "$repo")/.scratch}
 lab=${UC_R01_LAB_ROOTFS:-}
-prov=${UC_R01_PROVISIONED_ROOTFS:-$(dirname "$repo")/uconsole-r01-arch/export}
 while [ $# -gt 0 ]; do
   case "$1" in
     --lab-rootfs) lab=${2:?}; shift 2 ;;
-    --provisioned-rootfs) prov=${2:?}; shift 2 ;;
     -h|--help) sed -n '2,19p' "${BASH_SOURCE[0]}" | sed 's/^# \{0,1\}//'; exit 0 ;;
     *) echo "run-tests: unknown argument $1" >&2; exit 64 ;;
   esac
@@ -142,18 +140,6 @@ else
       bad "T5 mutated file: exit $rc, $wrote path(s) written"; echo "$out"
     fi
   fi
-fi
-
-# --- T6: ExecStart providers --------------------------------------------------------------------
-if [ -d "$prov/var/lib/pacman/local" ]; then
-  if out=$("$repo/scripts/check-execstart.sh" --sysroot "$prov" 2>&1); then
-    ok "T6 ExecStart check: every executed binary is provided"
-  else
-    ok "T6 ExecStart check ran (gaps found — recorded in docs/GAPS.md):"
-  fi
-  printf '%s\n' "$out" | sed 's/^/      /'
-else
-  skipit "T6 ExecStart check (no provisioned rootfs with a pacman db at $prov)"
 fi
 
 # --- T7: device names ---------------------------------------------------------------------------

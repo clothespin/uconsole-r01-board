@@ -1,5 +1,10 @@
 # Gaps — found while building this repo, reported and not fixed
 
+> **2026-11-27.** This repository became `uconsole-r01-board` and the Arch package lists moved to
+> `uconsole-r01-rootfs-arch`, together with `scripts/check-execstart.sh`. Where an entry below
+> names `provision/packages.txt`, `provision/packages.lock` or that script, it means the file in
+> that repository. The entries themselves are unchanged.
+
 R3's brief is to surface gaps, not to close them: a gap closed by guesswork is a fact lost. Each
 entry below is what a command printed, what it means, and who can decide it. Nothing here is fixed
 by this commit.

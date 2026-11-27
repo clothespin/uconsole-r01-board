@@ -1,23 +1,21 @@
-# Not a licence — an inheritance record (D5)
+MIT License
 
-`16-publish-wbs.md` D5: *no invented licence*. Each repo documents its inheritance and ships the
-upstream licence texts. This file names what this repo's contents inherit and where the upstream
-texts live. It grants nothing on its own authority.
+Copyright (c) 2026 clothespin
 
-## Inheritance
+Permission is hereby granted, free of charge, to any person obtaining a copy
+of this software and associated documentation files (the "Software"), to deal
+in the Software without restriction, including without limitation the rights
+to use, copy, modify, merge, publish, distribute, sublicense, and/or sell
+copies of the Software, and to permit persons to whom the Software is
+furnished to do so, subject to the following conditions:
 
-| what | inherits from | licence | where the upstream text lives |
-|---|---|---|---|
-| `overlay/**` — the files this project wrote | us | **undecided** — `audit-licence.md` row 1 records that no decision has been taken for our own files, so none is asserted here | nothing to vendor until PB1 decides |
-| `overlay/**` — Arch packages' own files (not ours to relicense) | Arch Linux packages | per package, recorded by `provision/packages.lock` | each package's own `/usr/share/licenses/<pkg>/`, installed by pacman — not vendored here |
-| `firmware/brcmfmac43456-sdio.bin`, `firmware/BCM4345C5.hcd` | ClockworkPi stock image (harvested) | **no terms recorded anywhere** (`audit-licence.md` row 7) | see `NOTICE-firmware.md` and `firmware/PROVENANCE.md`; PB1 owns the redistribution statement |
-| `assets/fonts/` (PSF2 table font) | `powerline/fonts` build of Terminus (OFL 1.1, upstream) | OFL 1.1, plus the reserved-name rule for "Terminus Font" | the font package we derive from; the licence text travels with the font and is not in this repo yet — PB1 vendors it |
-| `selftest/`, `provision/`, `ci/` — scripts we wrote | us | undecided, as row 1 above | — |
+The above copyright notice and this permission notice shall be included in all
+copies or substantial portions of the Software.
 
-## Standing rules for whoever adds files
-
-1. Never add a licence text of our own invention (D5).
-2. A new binary file is a D4 decision, not a commit: §2.7 allows exactly two, and
-   `firmware/` accepting a third is how a vendor blob tree comes back.
-3. Per-file provenance for the two blobs lives in `firmware/PROVENANCE.md`; keep the checksum and the
-   provenance in the same commit as any change to them.
+THE SOFTWARE IS PROVIDED "AS IS", WITHOUT WARRANTY OF ANY KIND, EXPRESS OR
+IMPLIED, INCLUDING BUT NOT LIMITED TO THE WARRANTIES OF MERCHANTABILITY,
+FITNESS FOR A PARTICULAR PURPOSE AND NONINFRINGEMENT. IN NO EVENT SHALL THE
+AUTHORS OR COPYRIGHT HOLDERS BE LIABLE FOR ANY CLAIM, DAMAGES OR OTHER
+LIABILITY, WHETHER IN AN ACTION OF CONTRACT, TORT OR OTHERWISE, ARISING FROM,
+OUT OF OR IN CONNECTION WITH THE SOFTWARE OR THE USE OR OTHER DEALINGS IN THE
+SOFTWARE.

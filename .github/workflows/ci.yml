@@ -1,10 +1,8 @@
 name: ci
 
-# docs/design-repos.md §5.2 (jobs), §5.7 (permissions). R3 gave `lint`, `firmware` and `secrets`
-# bodies; `tests` runs tests/run-tests.sh. `provision`, `selftest-qemu` and `lint-release` are still present but disabled with
-# `if: ${{ false }}` — a job with no body must not report green, because a green run means the job's
-# stated assertion and nothing more (§5.1 rule 2, §5.6). They need `provision/provision.sh` and
-# `selftest/`, which do not exist yet (docs/GAPS.md G5).
+# Four jobs, each with a body: `lint`, `tests`, `firmware`, `secrets`. A green run means each
+# job's stated assertion and nothing more. Building a root filesystem from these files, and
+# booting it, is the job of each distribution's repository (uconsole-r01-rootfs-arch).
 
 on:
   pull_request:
@@ -52,10 +50,10 @@ jobs:
       - name: tests/run-tests.sh (installer, manifest, device names, GNSS logic)
         run: |
           set -eu
-          # T4 and T6 need trees a runner does not have (a captured and a provisioned rootfs) and
-          # report themselves as skipped; everything else runs: apply/idempotence/refusal of a
+          # T4 needs a tree a runner does not have (a root filesystem captured off a card) and
+          # reports itself as skipped; everything else runs: apply/idempotence/refusal of a
           # mutated file, the device-name check, and the offline checks of the GNSS scripts.
-          UC_R01_SCRATCH="$RUNNER_TEMP" UC_R01_PROVISIONED_ROOTFS=/nonexistent tests/run-tests.sh
+          UC_R01_SCRATCH="$RUNNER_TEMP" tests/run-tests.sh
 
   firmware:
     needs: lint
@@ -126,33 +124,3 @@ jobs:
 
           [ "$fail" -eq 0 ] || exit 1
           echo "ok: no secret, no LAN identifier, no rescue path"
-
-  provision:
-    # TODO: provision.sh in a container: start from the pinned base rootfs tarball (sha256), sync
-    # from the pinned mirror list, install provision/packages.txt, resolve and compare against
-    # provision/packages.lock, apply overlay/, install firmware/, produce
-    # rootfs-arch-<tag>.tar.zst. Fails when a resolved package version differs from the lock, or the
-    # tarball cannot be produced (§5.2). The pin is a *pair* — rolling riscv64 mirrors cannot be
-    # pinned (§5.2, §6 open question 2). Blocked on: provision.sh does not exist yet.
-    if: ${{ false }}
-    needs: [lint, firmware]
-    runs-on: ubuntu-latest
-    steps:
-      - run: echo 'not implemented (provision.sh does not exist)'
-
-  selftest-qemu:
-    # TODO: boot that tarball under QEMU -M virt with a pinned kernel and run
-    # `uconsole-selftest --software`; fail on non-zero exit. Blocked on: selftest/ does not exist.
-    if: ${{ false }}
-    needs: provision
-    runs-on: ubuntu-latest
-    steps:
-      - run: echo 'not implemented (selftest/ does not exist)'
-
-  lint-release:
-    # TODO: on a 2026.11.15-r01.1-style tag also attach .sha256 and packages.lock (§5.2).
-    if: ${{ false }}
-    needs: [provision, selftest-qemu]
-    runs-on: ubuntu-latest
-    steps:
-      - run: echo 'not implemented (no artifact until provision runs)'
