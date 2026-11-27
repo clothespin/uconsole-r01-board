@@ -173,7 +173,14 @@ fi
 if out=$(UC_R01_TEST_TMP="$work" python3 "$repo/tests/test-gnss-watch.py" 2>&1); then
   ok "T9 gnss-watch: one restart per limit, 30 s before it is due, not repeated after a failure"
 else
-  bad "T9 gnss-watch: renewal timing is wrong"; echo "$out"
+  bad "T9 gnss-watch: renewal timing or the seed position is wrong"; echo "$out"
+fi
+
+# --- T10: orbit-file assistance: judging and repairing a file, the QMI messages, a start's order ----
+if out=$(UC_R01_TEST_TMP="$work" python3 "$repo/tests/test-assist.py" 2>&1); then
+  ok "T10 assist: orbit-file checks, week repair, injection decision, QMI framing, personality round trip"
+else
+  bad "T10 assist: orbit-file assistance logic is wrong"; echo "$out"
 fi
 
 echo

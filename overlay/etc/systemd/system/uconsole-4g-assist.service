@@ -1,0 +1,31 @@
+[Unit]
+# Stopped together with the modem by `systemctl stop uconsole-4g.target`.
+PartOf=uconsole-4g.target
+Description=SIM7600 USB personality check, and orbit-file assistance for its GNSS engine
+# Runs once per start of the stack, after the module is powered and before anything uses it:
+#  - a module in the factory QMI personality (1e0e:9001) is switched to the RNDIS personality
+#    (1e0e:9011) that the data and GNSS units need;
+#  - when a predicted-orbit file newer than the one the engine has is cached, the module is taken
+#    through 1e0e:9001 - the only place such a file can be injected - and back.  That is about a
+#    minute and a half, at most once every two days.  The reasons and the measurements are in
+#    4g-assist.py.
+After=uconsole-4g-power.service
+Wants=uconsole-4g-power.service
+Before=uconsole-4g-data.service uconsole-4g-gps.service
+
+[Service]
+Type=oneshot
+# Settings (one NAME=value per line; none are needed):
+#   GPS_XTRA=0   no orbit file: nothing is fetched from Qualcomm's servers and nothing injected
+#   GPS_SEED=0   do not keep or inject the place of the last fix
+#   GPS_SEED_AT_START=auto|always|never
+#                when the seed is worth a round trip of its own: with no assistance server set or
+#                no SIM ready (auto, the default), at every start, or never
+EnvironmentFile=-/etc/uconsole-r01/gnss.conf
+ExecStart=/usr/bin/python3 -u /usr/lib/uconsole-r01/4g-assist.py
+# Two personality switches (up to 90 s each before giving up), the 50 s the module needs before
+# QMI may be used, the wait for QMI (75 s) and the injection; a normal round trip takes about 95 s.
+TimeoutStartSec=420
+
+[Install]
+WantedBy=multi-user.target

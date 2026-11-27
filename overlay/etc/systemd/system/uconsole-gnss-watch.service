@@ -7,6 +7,9 @@ PartOf=uconsole-4g-data.service
 
 [Service]
 Type=simple
+# GPS_SEED=0 in this file stops the watcher from keeping where the last fix was (a tenth of a
+# degree, /var/lib/uconsole-r01/gnss-seed); GPS_XTRA=0 stops it refreshing the orbit file.
+EnvironmentFile=-/etc/uconsole-r01/gnss.conf
 ExecStart=/usr/bin/python3 -u /usr/lib/uconsole-r01/gnss-watch.py
 Restart=on-failure
 RestartSec=30

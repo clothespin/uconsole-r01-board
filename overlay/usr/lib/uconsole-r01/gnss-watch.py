@@ -28,6 +28,12 @@ the moment the limit runs out, so this calls ``4g-gps-enable.py --restart`` GNSS
 seconds (30) before the due time in /run/uconsole-4g/gnss-session, and that keeps the engine
 off until the limit has passed.  It costs about 50 s without a stream every 50 minutes, and
 the restart also fetches fresh assistance data.
+
+Two things are kept for the next start of the stack, where 4g-assist.py gives them to the
+engine: a predicted-orbit file (``4g-assist.py --fetch``, about every half hour, which only
+downloads when the cached file is a day old), and where the last fix was, to a tenth of a
+degree (/var/lib/uconsole-r01/gnss-seed, readable by root only).  GPS_XTRA=0 and GPS_SEED=0
+switch them off.  Nothing here ever logs a position.
 """
 import json
 import os
@@ -58,6 +64,14 @@ RENEW = ["/usr/bin/python3", "/usr/lib/uconsole-r01/4g-gps-enable.py", "--restar
 # A sample can take this long (gpspipe 25 s, a time check 60 s).  Within this distance of
 # the renewal the loop stops sampling and waits for it, so the stop cannot land late.
 SAMPLE_BUDGET = 90.0
+# For 4g-assist.py at the next start: the orbit file and the place of the last fix.
+ORBIT = ["/usr/bin/python3", "/usr/lib/uconsole-r01/4g-assist.py", "--fetch"]
+ORBIT_EVERY = 30          # samples between calls; the call does nothing while the cache is fresh
+ORBIT_ON = os.environ.get("GPS_XTRA", "1").strip() not in ("0", "no", "off", "")
+SEED = "/var/lib/uconsole-r01/gnss-seed"
+SEED_ON = os.environ.get("GPS_SEED", "1").strip() not in ("0", "no", "off", "")
+SEED_EVERY = 3600.0       # rewrite an unchanged seed this often, so its age stays honest
+FIX = {}                  # the last fix gps_state() saw: {"lat": ..., "lon": ...}
 
 
 def log(msg):
@@ -105,6 +119,9 @@ def gps_state():
                     sats[key] = max(sats.get(key, 0), ss)
         elif cls == "TPV":
             mode = obj.get("mode", mode)
+            lat, lon = obj.get("lat"), obj.get("lon")
+            if obj.get("mode", 0) >= 2 and isinstance(lat, (int, float)) and isinstance(lon, (int, float)):
+                FIX.update(lat=float(lat), lon=float(lon))
     best = max(sats.values(), default=0)
 
     if not seen_any:
@@ -149,6 +166,43 @@ def give_time():
     said = " ".join((out.stdout + out.stderr).split())
     if said:
         log(said)
+
+
+def save_seed(now):
+    """Keep where the last fix was, rounded to a tenth of a degree (up to 8 km off), for
+    4g-assist.py to give the engine at the next start: with the time, an orbit file and a rough
+    position it searches deep at once instead of blind."""
+    if not SEED_ON or "lat" not in FIX:
+        return
+    place = [f"{round(FIX['lat'], 1):.1f}", f"{round(FIX['lon'], 1):.1f}"]
+    path = pathlib.Path(SEED)
+    try:
+        old = path.read_text().split()
+        if old[1:3] == place and now - float(old[0]) < SEED_EVERY:
+            return
+    except (OSError, IndexError, ValueError):
+        pass
+    try:
+        path.parent.mkdir(parents=True, exist_ok=True)
+        tmp = path.with_name(path.name + ".new")
+        fd = os.open(tmp, os.O_WRONLY | os.O_CREAT | os.O_TRUNC, 0o600)
+        with os.fdopen(fd, "w") as fh:
+            fh.write(f"{now:.0f} {place[0]} {place[1]}\n")
+        os.replace(tmp, path)
+    except OSError:
+        pass
+
+
+def refresh_orbit_file():
+    """4g-assist.py --fetch: downloads a predicted-orbit file when the cached one is a day old."""
+    try:
+        out = subprocess.run(ORBIT, capture_output=True, text=True, timeout=60)
+    except (subprocess.TimeoutExpired, OSError) as exc:
+        log(f"orbit file: {exc}")
+        return
+    said = " | ".join(line for line in (out.stdout + out.stderr).splitlines() if line.strip())
+    if said:
+        log(said[-300:])
 
 
 def limit_due():
@@ -217,6 +271,8 @@ def main():
         if state in ("fix", "ok", "weak"):
             if state != last_state or time.time() - last_beat > HEARTBEAT:
                 record(state, detail)
+        if state == "fix":
+            save_seed(now)
         # Only with a stream: a silent port is the recovery's business, and the
         # module may be about to be power-cycled.
         if state != "no-stream" and samples % TIME_EVERY == 0:
@@ -242,6 +298,9 @@ def main():
 
         # Never sleep past the renewal: the stop has to land before the limit is due.
         wait = renewal_in(time.time(), limit_due(), renewed_for)
+        if ORBIT_ON and state != "no-stream" and samples % ORBIT_EVERY == 1 and (wait is None or wait > 300):
+            refresh_orbit_file()
+            wait = renewal_in(time.time(), limit_due(), renewed_for)
         time.sleep(INTERVAL if wait is None else min(INTERVAL, wait))
 
 

@@ -97,6 +97,7 @@ def run(start, until, record, restart):
     return list(calls)
 
 
+sampler = w.gps_state                           # kept for the seed checks at the end
 w.time.time = lambda: clock[0]
 w.time.sleep = fake_sleep
 w.gps_state = fake_state
@@ -105,6 +106,8 @@ w.record = lambda state, detail: None
 w.log = lambda msg: None
 w.request_recovery = lambda reason: None
 w.restart_gpsd = lambda reason: None
+orbit_calls = []
+w.refresh_orbit_file = lambda: orbit_calls.append(clock[0])
 
 expect("three limits in a row: one restart each, 30 s before, never late",
        run(1000.0, 11000.0, "boot/1 1000 1,2 4000\n", restart_works),
@@ -117,5 +120,49 @@ expect("a restart that fails is not repeated for the same due time",
        run(1000.0, 6000.0, "boot/1 1000 1,2 4000\n", restart_fails), [(3970.0, 4000.0)])
 expect("no session on record: no restart",
        run(1000.0, 6000.0, "nonsense\n", restart_works), [])
+
+expect("the orbit file is looked after about every half hour, never in the five minutes before a limit",
+       (len(orbit_calls) > 5, [t for t in orbit_calls if any(0 <= d - t <= 300 for d in (4000.0, 7020.0, 10040.0))]),
+       (True, []))
+
+# --- the seed position: coarse, private, and never in the log ---------------------------------------
+seed = pathlib.Path(tmp) / "watch-gnss-seed"
+w.SEED = str(seed)
+seed.unlink(missing_ok=True)
+w.FIX.clear()
+w.save_seed(5000.0)
+expect("no fix seen: no seed", seed.exists(), False)
+
+
+class Reply:
+    """What `gpspipe -w` prints for a fix (the place is made up)."""
+    stdout = ('{"class":"DEVICES","devices":[]}\n'
+              '{"class":"TPV","mode":3,"lat":12.3456789,"lon":-45.6789012}\n'
+              '{"class":"SKY","satellites":[{"PRN":2,"gnssid":0,"ss":31.0},{"PRN":8,"gnssid":0,"ss":24.0}]}\n')
+
+
+real_run = w.subprocess.run
+w.subprocess.run = lambda *args, **kw: Reply
+w.gps_state = sampler                           # the real sampler again, on the canned reply
+state, detail = w.gps_state()
+w.subprocess.run = real_run
+expect("a fix is reported without its coordinates", (state, "12.3" in detail or "45.6" in detail), ("fix", False))
+expect("... and the sampler keeps it for the seed", w.FIX, {"lat": 12.3456789, "lon": -45.6789012})
+w.save_seed(5000.0)
+expect("the seed is the fix rounded to a tenth of a degree", seed.read_text(), "5000 12.3 -45.7\n")
+expect("... readable by its owner only", oct(seed.stat().st_mode & 0o777), "0o600")
+w.FIX.update(lat=12.26, lon=-45.66)             # rounds to the same place
+w.save_seed(5600.0)
+expect("the same place is not rewritten within the hour", seed.read_text(), "5000 12.3 -45.7\n")
+w.save_seed(8700.0)
+expect("... after an hour its time is refreshed", seed.read_text(), "8700 12.3 -45.7\n")
+w.FIX.update(lat=-33.94, lon=151.25)
+w.save_seed(8800.0)
+expect("a new place is written at once", seed.read_text(), "8800 -33.9 151.2\n")
+w.SEED_ON = False
+w.FIX.update(lat=1.0, lon=1.0)
+w.save_seed(9000.0)
+expect("seed switched off: the file is left alone", seed.read_text(), "8800 -33.9 151.2\n")
+w.SEED_ON = True
 
 sys.exit(1 if failed else 0)

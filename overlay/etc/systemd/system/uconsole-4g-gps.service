@@ -8,6 +8,9 @@ Description=Switch the SIM7600 GNSS engine on (NMEA port found at runtime)
 # time ('Failed with result signal').  The engine does not need the data link at all.
 After=uconsole-4g-power.service nss-lookup.target
 Wants=uconsole-4g-power.service
+# uconsole-4g-assist may take the module through its QMI personality and back before the
+# engine is started (orbit-file injection); the module is a freshly enumerated one after it.
+After=uconsole-4g-assist.service
 StartLimitIntervalSec=0
 
 [Service]
@@ -19,9 +22,12 @@ RemainAfterExit=yes
 TimeoutStartSec=600
 # Assistance data comes from a SUPL server (4g-gps-enable.py).  The modem fetches it
 # itself over cellular data - Wi-Fi cannot carry it - and searches unassisted when it
-# cannot.  To use another server, or none, set these in a drop-in; an empty host
-# starts the engine unassisted:
-#   Environment=GPS_SUPL_HOST=supl.google.com GPS_SUPL_PORT=7276
+# cannot.  To use another server, or none, set these in /etc/uconsole-r01/gnss.conf (one
+# NAME=value per line, read by this unit, uconsole-4g-assist and uconsole-gnss-watch); an
+# empty host starts the engine unassisted:
+#   GPS_SUPL_HOST=supl.google.com
+#   GPS_SUPL_PORT=7276
+EnvironmentFile=-/etc/uconsole-r01/gnss.conf
 ExecStart=/usr/bin/python3 -u /usr/lib/uconsole-r01/4g-gps-enable.py
 # One-shot: if there is no modem (target stopped) it must stay down, not retry.
 Restart=no

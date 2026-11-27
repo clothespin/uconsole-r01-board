@@ -104,6 +104,26 @@ restart_data() {
 	return 0
 }
 
+# uconsole-4g-assist takes the module through its QMI personality (1e0e:9001) and back when it
+# injects an orbit file: for about a minute the module is off the bus, or on it without usb0,
+# by design.  A power cycle or a data restart then would undo it half way.
+if [ "$(systemctl is-active uconsole-4g-assist 2>/dev/null)" = activating ]; then
+	log "uconsole-4g-assist is switching the module's USB personality - leaving the link alone"
+	exit 0
+fi
+
+# Outside of that, a module in the QMI personality has no usb0 and never will: an interrupted
+# injection, or a module that was never switched.  4g-assist.py --guard switches it to 1e0e:9011.
+if lsusb | grep -qi '1e0e:9001'; then
+	if recent; then
+		exit 0
+	fi
+	stamp
+	log "module is in the QMI personality (1e0e:9001) - switching it to 1e0e:9011"
+	/usr/bin/python3 /usr/lib/uconsole-r01/4g-assist.py --guard 2>&1 | logger -t 4g-watchdog
+	exit 0
+fi
+
 if ! lsusb | grep -qiE '1e0e:9[0-9]{3}'; then
 	# Power-up belongs to uconsole-4g-power.  While it is starting the module is absent by
 	# design, and a restart then kills the start between key presses: on 2026-11-25 11:07:38

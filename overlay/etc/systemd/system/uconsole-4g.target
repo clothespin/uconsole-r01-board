@@ -12,6 +12,8 @@ Documentation=file:///etc/uconsole-r01/4g.md
 # ExecStop=4g-power.sh off, which sends AT+CPWROFF (a PWRKEY pulse cannot be used
 # while the module is running - it would just key it).
 Wants=uconsole-4g-power.service
+# Between power and the rest: the USB personality check, and orbit-file injection when due.
+Wants=uconsole-4g-assist.service
 Wants=uconsole-4g-data.service
 Wants=uconsole-4g-gps.service
 Wants=gpsd.socket

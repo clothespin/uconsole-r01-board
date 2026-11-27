@@ -5,6 +5,7 @@
 #   /dev/sim7600/at     AT commands             /dev/sim7600/nmea   the GNSS NMEA stream
 #   /dev/sim7600/modem  second AT/PPP port      /dev/sim7600/diag   Qualcomm DIAG (QCDM)
 #   /dev/sim7600/audio  PCM voice               /dev/gnss-usb       an external USB GNSS receiver
+#   /dev/sim7600/qmi    QMI control node, only in the 1e0e:9001 personality (4g-assist.py)
 #
 # Why: the kernel hands out ttyUSB numbers in bind order, and a port still held open across a
 # re-enumeration keeps its number, so the same function has come back as ttyUSB1, ttyUSB3 and
@@ -37,11 +38,14 @@ ACTION=="add|change", SUBSYSTEM=="tty", ENV{ID_VENDOR_ID}=="1e0e", ENV{ID_MODEL_
 ACTION=="add|change", SUBSYSTEM=="tty", ENV{ID_VENDOR_ID}=="1e0e", ENV{ID_MODEL_ID}=="9011", ENV{ID_USB_INTERFACE_NUM}=="05", SYMLINK+="sim7600/modem", TAG+="systemd"
 ACTION=="add|change", SUBSYSTEM=="tty", ENV{ID_VENDOR_ID}=="1e0e", ENV{ID_MODEL_ID}=="9011", ENV{ID_USB_INTERFACE_NUM}=="06", SYMLINK+="sim7600/audio", TAG+="systemd"
 
-# 1e0e:9001 - the factory QMI personality.  Only the AT port is named: its interface (02) was
-# probed under 9001 on 2026-11-22, and it is what a module that has fallen back to 9001 needs to be
-# switched back (docs/12-4g-modem.md: AT+CUSBPIDSWITCH=9011,1,1).  The 9001 NMEA interface was
-# never established - the 2026-11-22 probe and SIMCom's documentation disagree - so it gets no name.
+# 1e0e:9001 - the factory QMI personality.  The stack does not run in it; 4g-assist.py passes
+# through it to give the GNSS engine an orbit file, and switches a module found in it to 9011.
+# Two names, for the two things that needs: the AT port (if02: probed 2026-11-22, and again on
+# 2026-11-26, when if00 was DIAG and if01 NMEA) and the QMI control node.  That one is a usbmisc
+# device (cdc-wdm), not a tty, so the ID_* keys used above do not exist for it; idVendor and
+# idProduct are both attributes of one parent, the USB device, which is what ATTRS{} requires.
 ACTION=="add|change", SUBSYSTEM=="tty", ENV{ID_VENDOR_ID}=="1e0e", ENV{ID_MODEL_ID}=="9001", ENV{ID_USB_INTERFACE_NUM}=="02", SYMLINK+="sim7600/at", TAG+="systemd"
+ACTION=="add|change", SUBSYSTEM=="usbmisc", KERNEL=="cdc-wdm*", ATTRS{idVendor}=="1e0e", ATTRS{idProduct}=="9001", SYMLINK+="sim7600/qmi"
 
 # Any USB GNSS receiver (u-blox et al enumerate as ttyACM) is graded as soon as it appears: plug it
 # in and /var/log/gnss-accept.log says whether it works.
