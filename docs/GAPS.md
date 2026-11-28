@@ -57,7 +57,14 @@ image - files taken out of the `gpsd`, `libgpiod`, `iw`, `parted` and `bluez-lib
 Measured on the card 2026-11-27: `/usr/bin/gpsd`, `gpspipe`, `gpioset` and `iw` exist and are
 owned by no package, so `pacman` neither knows nor updates them. See G9.
 
-## G3 — `ssh-watch.service` ships, its script `ssh-watch.sh` does not
+## G3 — closed: `ssh-watch.service` no longer ships
+
+Dropped on 2026-11-27 together with the note it pointed at. It was a sampler from the sshd
+investigation, its script was never in any repository's shipped files, the card does not have the
+unit enabled, and diagnostics are an optional set rather than part of the default image. The
+ExecStart check in `uconsole-r01-rootfs-arch`, run against the first root filesystem built by its
+provisioner, reported this unit as its one remaining gap. The original entry follows.
+
 
 `overlay/etc/systemd/system/ssh-watch.service` has `ExecStart=/usr/lib/uconsole-r01/ssh-watch.sh`.
 That path exists nowhere: not in the lab's `rootfs/`, not in the provisioned rootfs, not in this
