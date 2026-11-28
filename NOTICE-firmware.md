@@ -1,8 +1,8 @@
 # Notice - the three shipped firmware files
 
-This repository ships **exactly three** vendor binaries, all in `firmware/`:
+This repository ships **exactly three** vendor binaries. All of them are in `firmware/`:
 
-| file | destination in the image | licence text shipped with it |
+| file | destination in the image | license text shipped with it |
 |---|---|---|
 | `firmware/brcmfmac43456-sdio.bin` | `/usr/lib/firmware/brcm/brcmfmac43456-sdio.bin` | `LICENCE.broadcom_bcm43xx` |
 | `firmware/brcmfmac43456-sdio.clockwork,r-01-uconsole.txt` | `/usr/lib/firmware/brcm/brcmfmac43456-sdio.clockwork,r-01-uconsole.txt` | none stated by its source |
@@ -11,14 +11,14 @@ This repository ships **exactly three** vendor binaries, all in `firmware/`:
 They ship because Arch's `linux-firmware-broadcom` contains neither the 43456 image nor the NVRAM
 file the board's device tree asks for, and without them there is no `wlan0` and no Bluetooth.
 
-The licence texts and a `WHENCE` (where each file came from, which text covers it and why) are in
+The license texts and a `WHENCE` (where each file came from, which text covers it and why) are in
 `overlay/usr/share/licenses/uconsole-r01-board/`, so they are installed with the files;
 `firmware/PROVENANCE.md` has the detail. The kernel package of `uconsole-r01-kernel-arch` builds
 the same three files into the kernel and ships the same texts.
 
 ## If a rights holder objects
 
-1. `git rm` the file named, drop its line from `firmware/SHA256SUMS`, run `scripts/mkmanifest.sh`,
+1. `git rm` the file named, drop its line from `firmware/SHA256SUMS`, run `scripts/mkmanifest.sh`
    and commit; the root filesystem and image repositories then pin the new manifest.
 2. Delete the published card images that contain it. The kernel package embeds the same files:
    follow `uconsole-r01-kernel-arch`'s `NOTICE.md` as well.
@@ -29,8 +29,8 @@ the same three files into the kernel and ships the same texts.
 
 ## What is deliberately *not* here
 
-- The vendor's `ap6256/` copies of the same names. `ap6256/brcmfmac43456-sdio.bin` is a **different
-  image** (509 828 B, sha256 `352f8579…40a013`) and the driver loads the `brcm/` path; shipping both
+- The vendor's `ap6256/` copies of the same names. `ap6256/brcmfmac43456-sdio.bin` is a *different*
+  image (509 828 B, sha256 `352f8579…40a013`) and the driver loads the `brcm/` path; shipping both
   would add a second, unverified 43456 image.
 - The five further NVRAM variants beside the vendor's `brcm/` image, and `nvram_ap6256.txt`: names
   this device tree cannot produce, so bytes nothing can load.
