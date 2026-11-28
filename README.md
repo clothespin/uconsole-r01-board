@@ -75,12 +75,12 @@ indistinguishable from a broken one, so it never produces one.
 
 A consumer pins two things: the commit, and the sha256 of `files.sha256`, which changes whenever a
 shipped byte or mode does. On 2026-11-27 that hash is
-`6cb7633db1da1e4123832c55fc0c537829485523c989cee548acb057e352e67a`. Releases will be `board-vN`
+`20a087ba014c5da67ecf20cbe348ee37d0411a47ffb5805d2dd2d1a5cb765370`. Releases will be `board-vN`
 tags; none exists yet.
 
 ## Test results (2026-11-27)
 
-`tests/run-tests.sh` (no root, no board; scratch under `$UC_R01_SCRATCH`): **10 passed, 0 failed,
+`tests/run-tests.sh` (no root, no board; scratch under `$UC_R01_SCRATCH`): **11 passed, 0 failed,
 1 skipped**. The measured statements, verbatim:
 
 ```
@@ -95,6 +95,7 @@ PASS  T8 gps-enable: data-profile choice, SUPL server choice, settings logic, se
 PASS  T9 gnss-watch: one restart per limit, 30 s before it is due, not repeated after a failure
 PASS  T10 assist: orbit-file checks, week repair, injection decision, QMI framing, personality round trip
 PASS  T11 console font: the shipped map is the font's own table (623 mappings), and vconsole.conf names both
+PASS  T12 watchdog: 2 timeout setting(s), all within the 16 s sunxi-wdt can count
 ```
 
 There is no T6: the check that every binary a unit runs is provided by a package needs a

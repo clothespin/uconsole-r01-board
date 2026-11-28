@@ -193,6 +193,32 @@ else
   bad "T11 console font: the shipped map is not what psf-table-to-uni.py makes from the shipped font"; cat "$work/uni.err"
 fi
 
+# --- T12: the watchdog timeouts are ones the SoC's watchdog can count ------------------------------
+# sunxi-wdt counts 0.5 to 16 s.  Asked for more, systemd arms nothing at all: 300 s here left the
+# first clean card with no watchdog (2026-11-28).  Every RuntimeWatchdogSec/RebootWatchdogSec in
+# the board's system.conf.d must be at most 16 s, or "off".
+wd_bad="" wd_seen=0
+while IFS= read -r line; do
+  key=${line%%=*}; val=${line#*=}
+  wd_seen=$((wd_seen + 1))
+  case $val in
+    off|0) continue ;;
+    *ms) n=${val%ms}; secs=$(( n / 1000 )) ;;
+    *min) n=${val%min}; secs=$(( n * 60 )) ;;
+    *s) secs=${val%s} ;;
+    *) secs=$val ;;
+  esac
+  case $secs in ''|*[!0-9]*) wd_bad="$wd_bad $key=$val(unreadable)"; continue ;; esac
+  [ "$secs" -le 16 ] || wd_bad="$wd_bad $key=$val"
+done < <(grep -h -E '^(RuntimeWatchdogSec|RebootWatchdogSec)=' "$repo"/overlay/etc/systemd/system.conf.d/*.conf 2>/dev/null)
+if [ "$wd_seen" -gt 0 ] && [ -z "$wd_bad" ]; then
+  ok "T12 watchdog: $wd_seen timeout setting(s), all within the 16 s sunxi-wdt can count"
+elif [ "$wd_seen" = 0 ]; then
+  bad "T12 watchdog: no RuntimeWatchdogSec in overlay/etc/systemd/system.conf.d - the board would have no watchdog"
+else
+  bad "T12 watchdog: beyond the 16 s the hardware can count, so systemd would arm nothing:$wd_bad"
+fi
+
 echo
 echo "run-tests: $pass passed, $fail failed, $skip skipped"
 [ "$fail" -eq 0 ]
