@@ -71,11 +71,9 @@ jobs:
           if [ "$have" != "$(printf '%s\n' "$want" | sort)" ]; then
             echo "::error::firmware/ holds something other than the three D4 files:"; echo "$have"; exit 1
           fi
-          for f in $want; do
-            if ! file -b "firmware/$f" | grep -qiE 'data|text'; then
-              echo "::error::firmware/$f is not the expected content type"; exit 1
-            fi
-          done
+          # No content-type check: file(1) guesses from magic bytes and its guess moves between
+          # versions (file 5.48 calls the Broadcom firmware an "OpenPGP Public Key").  The next step
+          # compares every byte, by sha256, with two independent records, which is the real check.
           echo "ok: three files"
       - name: Blobs match firmware/SHA256SUMS and files.sha256 (§2.7, §5.2)
         run: |
