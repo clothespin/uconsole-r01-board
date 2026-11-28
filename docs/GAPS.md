@@ -28,7 +28,7 @@ Installed on the card out of band (by an installer script). Overlay `gpsd.servic
 
 `clatd` was the other half of this entry until the data path became RNDIS-only: `clatd.service`, `clat-setup.py`, `clat-preclean.sh` gone, nothing needs the package. (Never needed for the reason given at the time: measured 2026-11-27, the SIM's APN is dual-stack and RNDIS firmware sends IPv4 through it untranslated; the IPv6-only bearer was the modem's built-in default profile.)
 
-How the card has `gpsd` today: `uconsole-r01-image` lays `vendor/rootfs-extras.tar.zst` in the image (files taken out of the `gpsd`, `libgpiod`, `iw`, `parted`, `bluez-libs` packages). Measured on card 2026-11-27: `/usr/bin/gpsd`, `gpspipe`, `gpioset`, `iw` exist and are owned by no package (pacman neither knows nor updates them). See G9.
+How the card has `gpsd` today: `uconsole-r01-image-arch` lays `vendor/rootfs-extras.tar.zst` in the image (files taken out of the `gpsd`, `libgpiod`, `iw`, `parted`, `bluez-libs` packages). Measured on card 2026-11-27: `/usr/bin/gpsd`, `gpspipe`, `gpioset`, `iw` exist and are owned by no package (pacman neither knows nor updates them). See G9.
 
 ## G3 - closed (`ssh-watch.service` no longer ships)
 

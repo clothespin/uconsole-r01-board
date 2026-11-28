@@ -11,7 +11,7 @@
 # shipped path against it. There is no default any more: the capture in the lab tree was the
 # reference while the overlay was being lifted out of it (2026-11-23, 94/94 identical), and it has
 # not been the card's content since the image builder started laying this overlay in by manifest
-# (uconsole-r01-image verify-image.sh re-checks every overlay file inside the built image). Without
+# (uconsole-r01-image-arch verify-image.sh re-checks every overlay file inside the built image). Without
 # a capture T4 is skipped and says so.
 #
 # There is no T6 here any more: the check that every binary a unit runs is provided by a package

@@ -28,7 +28,7 @@ installed: the manifest names every path, and the installer writes nothing that 
 - **The kernel.** No `Image`, no DTB, no `/lib/modules`: the kernel package owns those. `ci`
   `lint` fails on `lib/modules/`.
 - **The boot chain.** No `boot.scr`, no partition table, no bootloader region: that is
-  `uconsole-r01-image`.
+  `uconsole-r01-image-arch`.
 - **The distribution.** Which packages are installed, how the root filesystem is bootstrapped,
   which accounts exist: that is `uconsole-r01-rootfs-<distro>`. The units here are systemd units; a
   distribution without systemd needs its own.
@@ -104,7 +104,7 @@ distribution's package list and moved to `uconsole-r01-rootfs-arch` with it.
 T4 used to compare every shipped path with the rootfs captured off the lab card and reported 94/94
 identical on 2026-11-23. That capture stopped being what the card runs when the image builder began
 laying this overlay in by manifest, so the comparison now needs a capture to be named and is skipped
-without one. What stands in for it: `uconsole-r01-image`'s `verify-image.sh` re-checks every overlay
+without one. What stands in for it: `uconsole-r01-image-arch`'s `verify-image.sh` re-checks every overlay
 file inside the built image by sha256, size and mode; and on 2026-11-27 the 89 overlay paths were
 hashed on the running card against this manifest - 87 identical, `/etc/fstab` different and
 `system.conf.d/10-watchdog.conf` absent (a card built before both).
