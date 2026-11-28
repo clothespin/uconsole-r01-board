@@ -91,7 +91,7 @@ SKIP  T4 diff vs a captured rootfs (none given: --lab-rootfs)
 PASS  T5 mutated file: exit 2, 'MANIFEST MISMATCH', nothing written
 PASS  T7 device names: overlay/ addresses no port by a ttyUSB/ttyACM number
 PASS  T7 device names: a planted /dev/ttyUSB3 is refused
-PASS  T8 gps-enable: data-profile choice, SUPL server choice, settings logic, session-limit
+PASS  T8 gps-enable: data-profile choice, SUPL server choice, settings logic, session-limit bookkeeping
 PASS  T9 gnss-watch: one restart per limit, 30 s before it is due, not repeated after a failure
 PASS  T10 assist: orbit-file checks, week repair, injection decision, QMI framing, personality round trip
 PASS  T11 console font: the shipped map is the font's own table (623 mappings), and vconsole.conf names both

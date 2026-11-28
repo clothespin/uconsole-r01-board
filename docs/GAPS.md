@@ -18,9 +18,9 @@ Latest run (2026-11-27, lab provisioned rootfs: 208 package dirs in `var/lib/pac
 
 ## G2 - closed (`gpsd` installed as a package)
 
-Closed on 2026-11-28: `uconsole-r01-rootfs-arch`'s provisioner installs `provision/packages.txt` which lists `gpsd` (first build: all 30 packages; `check-rootfs.py`: "packages: 30/30"). The gap, as measured in the lab's captured root filesystem:
+Closed on 2026-11-28: `uconsole-r01-rootfs-arch`'s provisioner installs `provision/packages.txt` which lists `gpsd` (its first build installed all 30 listed packages; `check-rootfs.py`: "packages: 30/30"). The gap, as measured in the lab's captured root filesystem:
 
-In provisioned rootfs: `usr/bin/gpsd` -> `ABSENT`. It's in neither `provision/packages.lock` nor the install line in the lab's provisioning script (`pk -S --noconfirm --needed ... iwd bluez bluez-utils openssh vim nano tmux which sudo alsa-utils alsa-ucm-conf usbutils e2fsprogs dosfstools terminus-font fbset less procps-ng iproute iputils wget curl base-devel git`).
+Measured in the provisioned rootfs: `usr/bin/gpsd` -> `ABSENT`. It's in neither `provision/packages.lock` nor the install line in the lab's provisioning script (`pk -S --noconfirm --needed ... iwd bluez bluez-utils openssh vim nano tmux which sudo alsa-utils alsa-ucm-conf usbutils e2fsprogs dosfstools terminus-font fbset less procps-ng iproute iputils wget curl base-devel git`).
 
 Installed on the card out of band (by an installer script). Overlay `gpsd.service.d/10-uconsole-4g.conf` runs `/usr/bin/gpsd`. Without it, an image built from this repo's inputs has a GNSS stack that can't start.
 
@@ -56,7 +56,7 @@ Repo design says vendor's `ap6256/` copies must not ship (different image, unrea
 
 ## G7 - two overlay paths are Arch base-image enablement, not device work
 
-`overlay/etc/systemd/system/multi-user.target.wants/remote-fs.target` and `overlay/etc/systemd/system/sockets.target.wants/systemd-userdbd.socket` are symlinks dated `Aug 26 11:28` - base image (before any uConsole work; measured with `ls -la` on the lab tree, all other files are dated Nov 17-22). They're in the overlay because the captured tree had them (and shipping them kept the overlay exactly equal to that tree while `tests/run-tests.sh` T4 still compared against it). Not ours (`remote-fs.target` unexplained by the earlier inventory of what this project installs on the device - open question there, guessed `uconsole-4g-power.service`, which it isn't). Base-image upgrade might make them redundant.
+`overlay/etc/systemd/system/multi-user.target.wants/remote-fs.target` and `overlay/etc/systemd/system/sockets.target.wants/systemd-userdbd.socket` are symlinks dated `Aug 26 11:28` - base image (before any uConsole work; measured with `ls -la` on the lab tree, where every other file in the overlay is dated Nov 17-22). They're in the overlay because the captured tree has them (and shipping them kept the overlay exactly equal to that tree while `tests/run-tests.sh` T4 still compared against it). Not ours (`remote-fs.target` unexplained by the earlier inventory of what this project installs on the device - open question there, guessed `uconsole-4g-power.service`, which it isn't). Base-image upgrade might make them redundant.
 
 ## G8 - closed (`gpsd` package installed => `etc/default/gpsd` configures it)
 
@@ -80,7 +80,7 @@ Image provisioned from `packages.txt` alone would have a 4G stack that can't pow
 
 ## G10 - units and scripts that only make sense on the lab bench still ship
 
-27 of the overlay's files are measurement tools (`gnss-soak`, `gnss-bisect`, `power-sweep`, `s2idle-test`, `gnss-boot-watch.service` ...), 14 of them referenced by nothing. Decision 2026-11-26: optional set, status and on/off commands only in default image. Not done.
+About 27 of the overlay's files are measurement tools (`gnss-soak`, `gnss-bisect`, `power-sweep`, `s2idle-test`, `gnss-boot-watch.service` ...), 14 of them referenced by nothing. Decision 2026-11-26: optional set, status and on/off commands only in default image. Not done.
 
 ## Check's output, last run
 

@@ -58,8 +58,8 @@ asserts no license over the three files beyond shipping those texts with them. `
 the removal procedure.
 
 The vendor *userspace* binaries are a different case and are **not** shipped: their terms are unknown and
-nothing here needs them. That has a cost, recorded in `../docs/GAPS.md` (G1): the display daemon unit ships
-here, its binary does not.
+nothing here needs them: the unit that started the vendor display daemon left the overlay as well, in
+`a0a4b96` (`../docs/GAPS.md`, G1).
 
 ## What is deliberately not here
 

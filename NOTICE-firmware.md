@@ -36,4 +36,5 @@ the same three files into the kernel and ships the same texts.
   this device tree cannot produce, so bytes nothing can load.
 - The vendor kernel, its device trees and its boot region: `ci` `lint` fails on them.
 - The vendor *userspace* binaries (`r01-dispfd-daemon.elf`, `cpi-backlight`): their terms are
-  unknown. See `docs/GAPS.md` G1 for what that leaves broken.
+  unknown, and nothing here starts them: the display daemon's unit left the overlay too
+  (`docs/GAPS.md`, G1).
