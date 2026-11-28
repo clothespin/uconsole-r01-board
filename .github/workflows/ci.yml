@@ -20,13 +20,13 @@ jobs:
     runs-on: ubuntu-latest
     steps:
       - uses: actions/checkout@v4
-      - name: Forbidden tracked paths (§2.6)
+      - name: Forbidden tracked paths
         run: |
           set -eu
           pattern='(^|/)(pkg|ref|harvest)/|vmlinuz-stock|uc_board\.dtb|backup\.bin|grub\.cfg|extlinux\.conf|Image-5\.4|linux-5\.4|\.ko$|(^|/)lib/modules/|ML-TRIED|ML-OK'
           hits=$(git ls-files | grep -E "$pattern" || true)
           if [ -n "$hits" ]; then
-            echo "::error::forbidden tracked paths (design-repos.md §2.6):"
+            echo "::error::forbidden tracked paths:"
             echo "$hits"
             exit 1
           fi
@@ -60,7 +60,7 @@ jobs:
     runs-on: ubuntu-latest
     steps:
       - uses: actions/checkout@v4
-      - name: Exactly three blobs, nothing else (§2.7)
+      - name: Exactly three blobs, nothing else
         run: |
           set -eu
           want='brcmfmac43456-sdio.bin
@@ -69,13 +69,13 @@ jobs:
           have=$(find firmware -mindepth 1 -maxdepth 1 \( -type f -o -type l \) \
                    ! -name PROVENANCE.md ! -name SHA256SUMS -printf '%f\n' | sort)
           if [ "$have" != "$(printf '%s\n' "$want" | sort)" ]; then
-            echo "::error::firmware/ holds something other than the three D4 files:"; echo "$have"; exit 1
+            echo "::error::firmware/ holds something other than the three vendor files:"; echo "$have"; exit 1
           fi
           # No content-type check: file(1) guesses from magic bytes and its guess moves between
           # versions (file 5.48 calls the Broadcom firmware an "OpenPGP Public Key").  The next step
           # compares every byte, by sha256, with two independent records, which is the real check.
           echo "ok: three files"
-      - name: Blobs match firmware/SHA256SUMS and files.sha256 (§2.7, §5.2)
+      - name: Blobs match firmware/SHA256SUMS and files.sha256
         run: |
           set -eu
           cd firmware && sha256sum -c SHA256SUMS && cd ..
@@ -94,7 +94,7 @@ jobs:
     runs-on: ubuntu-latest
     steps:
       - uses: actions/checkout@v4
-      - name: No first-boot secret, no LAN identifier, no rescue path in overlay/ (§2.3)
+      - name: No first-boot secret, no LAN identifier, no rescue path in overlay/
         run: |
           set -eu
           fail=0
@@ -112,11 +112,11 @@ jobs:
                  | grep -vE '=\s*(""|)$' || true)
           [ -z "$hits" ] || { echo "::error::Wi-Fi credential in overlay:"; echo "$hits"; fail=1; }
 
-          # LAN identifiers (§2.3): the host's address, a board address, or any bare MAC.
+          # LAN identifiers: the host's address, a board address, or any bare MAC.
           hits=$(grep -rInE '192\.168\.1\.[0-9]+|([0-9a-f]{2}:){5}[0-9a-f]{2}' overlay || true)
           [ -z "$hits" ] || { echo "::error::LAN identifier in overlay:"; echo "$hits"; fail=1; }
 
-          # An unauthenticated rescue path (lab trap #98, PLAN §5.4).
+          # An unauthenticated rescue path.
           hits=$(grep -rIlE 'telnetd|busybox telnet|nc -l|socat TCP-LISTEN' overlay || true)
           [ -z "$hits" ] || { echo "::error::rescue path in overlay:"; echo "$hits"; fail=1; }
 

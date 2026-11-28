@@ -2,7 +2,6 @@
 # Stopped together with the modem by `systemctl stop uconsole-4g.target`.
 PartOf=uconsole-4g.target
 Description=GNSS health check (cycle the modem when the receiver goes deaf)
-Documentation=file:/root/docs/13-gps-gnss.md
 After=uconsole-4g-power.service gpsd.service
 
 [Service]

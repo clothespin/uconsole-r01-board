@@ -8,12 +8,12 @@
 #    to the modem.
 # 1. /dev/gnss-usb - an external USB GNSS receiver, named by udev
 #    (70-uconsole-4g.rules).  It outranks the modem's receiver: it is the answer
-#    when the internal one cannot hear (docs/13).
+#    when the internal one cannot hear.
 # 2. /dev/sim7600/nmea - the modem's NMEA port, named by udev from the USB
 #    product id and interface number.
 #
 # The modem's AT port is never a candidate: gpsd holding it makes every AT
-# exchange interleave with gpsd's own writes (traps #103).
+# exchange interleave with gpsd's own writes.
 set -u
 
 override_file=/etc/uconsole-r01/gps-device

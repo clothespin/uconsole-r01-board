@@ -4,7 +4,7 @@
 # Two mainboard nets, named after the R-01 core sheet's GPIO names:
 #   POWER_MCU (core GPIO34 = PE13 = gpiochip0 line 141): driving it high makes
 #     Q1 (DTC143Z) pull the module's PWRKEY low.  Polarity verified 2026-11-22
-#     06:45 (evidence/gps-sky/pwrkey-polarity.txt): 141=1 for 2200 ms powers a
+#     06:45: 141=1 for 2200 ms powers a
 #     stopped module up, 141=1 for 4500 ms powers a running one down, and 141=0
 #     does nothing.  The line is a KEY, so it is pressed and released rather than
 #     held: a held line leaves the module permanently keyed, and the daemon that
@@ -15,7 +15,7 @@
 # PB9 is also the base DT's uart0 RX pad (pinmux-pins: "pin 41 (PB9): device
 # 2500000.serial function uart0"), and pinctrl refuses to hand a pin to gpio
 # while another function owns it, so uart0 is unbound first.  (Preferred fix is
-# &uart0 { status = "disabled" } in the DT; see docs/12-4g-modem.md.)
+# &uart0 { status = "disabled" } in the DT.)
 #
 # Verified on #85/#86: the modem enumerates about 8-15 s later - as 1e0e:9011, or as 1e0e:9001
 # if it was never switched (uconsole-4g-assist then switches it) - with five serial ports bound

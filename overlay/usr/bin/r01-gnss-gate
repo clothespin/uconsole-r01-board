@@ -7,10 +7,9 @@
 The point of the gates is that no gate can be satisfied by the module's own
 opinion of itself.  Gate 1 needs a satellite sentence with a non-zero C/N0 to
 have arrived; gate 2 needs four of them; gate 3 needs a position fix.
-Anything the engine reports about its state is context, not evidence (traps
-#101, #118).
+Anything the engine reports about its state is context, not evidence.
 
-Design: speak gpsd's JSON protocol (no second reader on the tty, traps #114),
+Design: speak gpsd's JSON protocol (no second reader on the tty),
 and treat /var/log/gnss-soak.csv as the long-term record.
 """
 import json
@@ -149,7 +148,7 @@ def main():
                   f"{sats} satellite(s) with C/N0 in the sample, best {strongest} dB-Hz"))
     gates.append(("gate 2  usable sky (>=4 sats)",
                   sats >= 4,
-                  f"{sats} satellite(s); survives only if >= 4 (docs/13 acceptance gates)"))
+                  f"{sats} satellite(s); survives only if >= 4"))
     gates.append(("gate 3  position fix",
                   mode >= 2,
                   f"TPV mode max {mode} (2 = 2D, 3 = 3D)"))

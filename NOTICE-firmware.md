@@ -1,38 +1,39 @@
-# Notice — the three shipped firmware files (D4, D5)
+# Notice - the three shipped firmware files
 
-This project ships **exactly three** binary files, all in `firmware/`:
+This repository ships **exactly three** vendor binaries, all in `firmware/`:
 
-| file | destination in the image |
-|---|---|
-| `firmware/brcmfmac43456-sdio.bin` | `/usr/lib/firmware/brcm/brcmfmac43456-sdio.bin` |
-| `firmware/brcmfmac43456-sdio.clockwork,r-01-uconsole.txt` | `/usr/lib/firmware/brcm/brcmfmac43456-sdio.clockwork,r-01-uconsole.txt` |
-| `firmware/BCM4345C5.hcd` | `/usr/lib/firmware/brcm/BCM4345C5.hcd` |
+| file | destination in the image | licence text shipped with it |
+|---|---|---|
+| `firmware/brcmfmac43456-sdio.bin` | `/usr/lib/firmware/brcm/brcmfmac43456-sdio.bin` | `LICENCE.broadcom_bcm43xx` |
+| `firmware/brcmfmac43456-sdio.clockwork,r-01-uconsole.txt` | `/usr/lib/firmware/brcm/brcmfmac43456-sdio.clockwork,r-01-uconsole.txt` | none stated by its source |
+| `firmware/BCM4345C5.hcd` | `/usr/lib/firmware/brcm/BCM4345C5.hcd` | `LICENCE.cypress` |
 
-They ship because Arch's `linux-firmware-broadcom` contains neither the 43456 image nor the patch
-(NVRAM) the board's device tree derives, and without them there is no `wlan0` and no Bluetooth (D4,
-`docs/17-wireless.md`, `evidence/nvram/README.md` in the lab tree). D4's rationale is that the
-package simply does not contain what the chip asks for.
+They ship because Arch's `linux-firmware-broadcom` contains neither the 43456 image nor the NVRAM
+file the board's device tree asks for, and without them there is no `wlan0` and no Bluetooth.
 
-## Licence status — open, and named as open
+The licence texts and a `WHENCE` (where each file came from, which text covers it and why) are in
+`overlay/usr/share/licenses/uconsole-r01-board/`, so they are installed with the files;
+`firmware/PROVENANCE.md` has the detail. The kernel package of `uconsole-r01-kernel-arch` builds
+the same three files into the kernel and ships the same texts.
 
-The vendor material carries **no licence text, terms statement or redistribution note** anywhere the
-audit could read (`audit-licence.md` row 7: "checksums only"; verdict *ship-with-notice*). D4 decided
-these files ship; D5 requires the inheritance to be documented and the upstream text to travel.
-Neither is satisfied yet for these bytes, and inventing a licence for them is exactly what D5
-forbids (D15: record facts, assert no right).
+## If a rights holder objects
 
-Owner: **PB1** ("secrets scan + scrub, provenance pages, licence texts"). Until PB1 lands, treat
-`firmware/` as the one place in this repo whose redistribution terms are unresolved. Removal
-procedure: `TAKEDOWN.md` in the lab tree — an image built without these files has no radio, and
-nothing else changes.
+1. `git rm` the file named, drop its line from `firmware/SHA256SUMS`, run `scripts/mkmanifest.sh`,
+   and commit; the root filesystem and image repositories then pin the new manifest.
+2. Delete the published card images that contain it. The kernel package embeds the same files:
+   follow `uconsole-r01-kernel-arch`'s `NOTICE.md` as well.
+3. Without the Wi-Fi files there is no `wlan0`; without the `.hcd`, no Bluetooth. Nothing else
+   changes.
+4. Reply saying exactly what was removed, from which repositories and releases. Do not argue the
+   position.
 
 ## What is deliberately *not* here
 
 - The vendor's `ap6256/` copies of the same names. `ap6256/brcmfmac43456-sdio.bin` is a **different
   image** (509 828 B, sha256 `352f8579…40a013`) and the driver loads the `brcm/` path; shipping both
-  would add a second, unverified 43456 image (§2.7 rule 3).
+  would add a second, unverified 43456 image.
 - The five further NVRAM variants beside the vendor's `brcm/` image, and `nvram_ap6256.txt`: names
   this device tree cannot produce, so bytes nothing can load.
-- The vendor kernel, its DTBs and its bootloader region: D3/D4, and `ci` `lint` fails on them.
-- The vendor *userspace* binaries (`r01-dispfd-daemon.elf`, `cpi-backlight`): `audit-licence.md`
-  row 18, do-not-ship. See `docs/GAPS.md` G1 for what that leaves broken.
+- The vendor kernel, its device trees and its boot region: `ci` `lint` fails on them.
+- The vendor *userspace* binaries (`r01-dispfd-daemon.elf`, `cpi-backlight`): their terms are
+  unknown. See `docs/GAPS.md` G1 for what that leaves broken.

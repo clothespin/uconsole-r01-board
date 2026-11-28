@@ -10,7 +10,7 @@
 # and hands us an address by DHCPv4 + router advertisement.  Earlier revisions of
 # this script drove QMI + a 464XLAT CLAT because the factory 9001 firmware gives
 # an IPv6-only PDP with no NAT; none of that is needed in this personality and
-# all of it is gone (see docs/12-4g-modem.md, "RNDIS").
+# all of it is gone.
 set -euo pipefail
 
 STATE=/run/uconsole-4g

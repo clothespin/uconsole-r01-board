@@ -2,7 +2,6 @@
 # Stopped together with the modem by `systemctl stop uconsole-4g.target`.
 PartOf=uconsole-4g.target
 Description=Hourly GNSS acceptance record (sky visibility history)
-Documentation=file:/root/docs/13-gps-gnss.md
 
 [Timer]
 # One gate run an hour, so /var/log/gnss-accept.log becomes a dated record of when

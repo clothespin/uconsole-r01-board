@@ -2,7 +2,6 @@
 # Stopped together with the modem by `systemctl stop uconsole-4g.target`.
 PartOf=uconsole-4g.target
 Description=Power on the uConsole 4G extension (SIM7600 PWRKEY + RESET pulse)
-Documentation=file:///etc/uconsole-r01/4g.md
 After=systemd-udev-settle.service
 ConditionPathExists=/dev/gpiochip0
 # Nothing else in the boot path depends on this; a failure must not stop the login.

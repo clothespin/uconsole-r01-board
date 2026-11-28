@@ -1,6 +1,5 @@
 [Unit]
 Description=Apply Wi-Fi power-save mode to wlan0 (config: /etc/uconsole-r01/wifi-power)
-Documentation=file:///etc/uconsole-r01/power.md
 # iwd brings the interface up; networkd configures it.  Ordering only - if neither
 # is installed the script still waits for wlan0 itself.
 After=iwd.service systemd-networkd.service

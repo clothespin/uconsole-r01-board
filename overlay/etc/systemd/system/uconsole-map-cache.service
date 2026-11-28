@@ -1,6 +1,5 @@
 [Unit]
 Description=Prefetch OSM road data for the current GPS fix (r01-map cache)
-Documentation=file:///usr/share/doc/uconsole-r01/README.md
 # Only useful with a fix; soft requirement so a missing modem is not an error.
 After=uconsole-4g-gps.service
 Wants=uconsole-4g-gps.service

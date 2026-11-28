@@ -10,7 +10,7 @@
 > console font, its Unicode map and `/etc/vconsole.conf` came in (they were copied into images by
 > the image builder from the lab tree until then).
 
-R3's brief is to surface gaps, not to close them: a gap closed by guesswork is a fact lost. Each
+The brief here is to surface gaps, not to close them: a gap closed by guesswork is a fact lost. Each
 entry below is what a command printed, what it means, and who can decide it. Nothing here is fixed
 by this commit.
 
@@ -19,8 +19,8 @@ Re-run the check that produces G1–G3:
 ```
 scripts/check-execstart.sh --sysroot <provisioned rootfs with overlay applied>
 ```
-Last run (2026-11-27) against the lab's provisioned rootfs (`uconsole-r01-arch/export`, 208
-package dirs under `var/lib/pacman/local`): **2 gaps**, reproduced in full at the bottom.
+Last run (2026-11-27) against the lab's provisioned rootfs (208 package dirs under
+`var/lib/pacman/local`): **2 gaps**, reproduced in full at the bottom.
 
 ## G1 — closed: the vendor display daemon is no longer shipped
 
@@ -29,10 +29,15 @@ a vendor userspace binary this repo may not carry. The unit left the overlay in 
 here starts the daemon any more. (The lab card still has the binary under `/usr/local/bin`: it came
 with the captured base rootfs, not from this repo.)
 
-## G2 — `gpsd` is needed, and is in neither `provision.sh` nor the provisioned rootfs
+## G2 — closed: `gpsd` is installed as a package
 
-Measured: `export/usr/bin/gpsd` → `ABSENT`; the package appears in neither
-`provision/packages.lock` nor the install line in the lab's `scripts/provision.sh`
+Closed 2026-11-28: `uconsole-r01-rootfs-arch`'s provisioner installs its `provision/packages.txt`,
+which lists `gpsd`, and its first build installed all 30 listed packages (`check-rootfs.py`:
+"packages: 30/30"). What follows is the gap as it was measured on the lab's captured root
+filesystem.
+
+Measured in the provisioned rootfs: `usr/bin/gpsd` → `ABSENT`; the package appears in neither
+`provision/packages.lock` nor the install line of the lab's provisioning script
 (`pk -S --noconfirm --needed … iwd bluez bluez-utils openssh vim nano tmux which sudo
 alsa-utils alsa-ucm-conf usbutils e2fsprogs dosfstools terminus-font fbset less procps-ng
 iproute iputils wget curl base-devel git`).
@@ -44,7 +49,7 @@ from this repo's inputs has a GNSS stack that cannot start.
 `provision/packages.txt` lists gpsd under `[units]` — that is the requirement as measured,
 and the gap is on the provisioning side (the lab script), plus a decision:
 `provision.sh`/`mkrootfs.sh` do not exist in this repo yet (they are the `provision` CI
-job's job, §5.2).
+job's job).
 
 `clatd` was the other half of this entry until the data path became RNDIS-only: `clatd.service`,
 `clat-setup.py` and `clat-preclean.sh` are gone and nothing needs the package. (It was never
@@ -67,22 +72,22 @@ provisioner, reported this unit as its one remaining gap. The original entry fol
 
 
 `overlay/etc/systemd/system/ssh-watch.service` has `ExecStart=/usr/lib/uconsole-r01/ssh-watch.sh`.
-That path exists nowhere: not in the lab's `rootfs/`, not in the provisioned rootfs, not in this
-overlay. The script that the card runs is `diag/ssh-watch.sh` in the lab tree,
-installed to the device by the card writer, which is why `rootfs/` never had it (the same shape as
-`r01-console-unblank.sh`, `audit-scaffolding.md` §10).
+That path exists nowhere: not in the lab's captured rootfs, not in the provisioned rootfs, not in
+this overlay. The script that the card runs is the lab tree's own `ssh-watch.sh`, installed to the
+device by the card writer, which is why the captured rootfs never had it (the same shape as
+`r01-console-unblank.sh`).
 
 `Restart=always` + `RestartSec=5` means the unit sits in a restart loop, sampling nothing. Cheapest
-correct fix: copy `diag/ssh-watch.sh` into `overlay/usr/lib/uconsole-r01/` (it is the script the
-device actually runs, and `diag/` is authoritative) or drop the unit. Still open on 2026-11-27:
-it is a diagnostic from the sshd investigation, and whether diagnostics ship at all is being
-decided separately (D25: an optional set, not the default image).
+correct fix: copy the lab's `ssh-watch.sh` into `overlay/usr/lib/uconsole-r01/` (it is the script
+the device actually runs, and the lab's copy is authoritative) or drop the unit. Still open on
+2026-11-27: it is a diagnostic from the sshd investigation, and whether diagnostics ship at all is
+being decided separately (the decision: an optional set, not the default image).
 
 ## G4 — closed: `qmicli` is no longer needed, the data path is RNDIS
 
 This entry recorded that `overlay/usr/lib/uconsole-r01/4g-data.sh` and `4g-watchdog.sh` called
 `qmicli` (package `libqmi`), invisible to the `ExecStart`-shaped check, and that the provisioned
-rootfs had none (`export/usr/bin/qmicli` → `ABSENT`).
+rootfs had none (`usr/bin/qmicli` → `ABSENT`).
 
 The module now runs ClockworkPi's RNDIS firmware (1e0e:9011), which does PDP, NAT and dual-stack
 DHCP itself, so the QMI data path and the 464XLAT CLAT were removed from this repo: nothing calls
@@ -90,24 +95,29 @@ DHCP itself, so the QMI data path and the 464XLAT CLAT were removed from this re
 `4g-assist.py` does speak QMI - to give the GNSS engine an orbit file - but with its own few
 dozen lines of framing on `/dev/sim7600/qmi`, not through `libqmi`.
 
-## G5 — `packages.lock` has no generator script
+## G5 — closed: the package list moved with the provisioner
 
-`provision/packages.lock` is the 199-package record of the provisioned rootfs
-(`export/var/lib/pacman/local`), transcribed once. There is no script in this repo that regenerates
-it, and §5.2's `provision` job wants "resolve and compare against the lock". Writing that generator
+Closed 2026-11-28: `provision/packages.*` moved to `uconsole-r01-rootfs-arch` with the provisioner
+(`provision/provision.sh`, `scripts/mkrootfs.sh`). Every build there records the versions it
+installed (`.packages`) and the package files themselves; `packages.lock` stays the record of the
+lab card it was transcribed from. The gap as it stood:
+
+`provision/packages.lock` is the 199-package record of the provisioned rootfs (its
+`var/lib/pacman/local`), transcribed once. There is no script in this repo that regenerates it, and
+the `provision` CI job wants "resolve and compare against the lock". Writing that generator
 needs the provisioning script (`provision.sh`/`mkrootfs.sh`), which does not exist here yet. Until
 then the lock is a record with a stated source, not a checked artifact.
 
-## G6 — the lab generator and `design-repos.md` disagree about the `ap6256/` firmware copies
+## G6 — the lab generator and the repository design disagree about the `ap6256/` firmware copies
 
-`design-repos.md` §2.7 rule 3 says the vendor's `ap6256/` copies must not ship (different image,
-unreachable name), and that they are "gone from `rootfs/`". Measured 2026-11-23: they are still
-there — `rootfs/usr/lib/firmware/ap6256/brcmfmac43456-sdio.bin` and `nvram_ap6256.txt` — and the
-lab's `scripts/overlay_rootfs.sh` still copies both into the image. This repo ships the three files
-WBS R3 names and nothing else, which is the design's side of the disagreement. The generator is not
-this repo's file (the lab tree is read-only for R3), so the disagreement is reported here: **the
-card currently carries bytes this repo does not ship, and an image built from the repo's inputs will
-differ from the card in `/usr/lib/firmware/ap6256/`.**
+The repository design says the vendor's `ap6256/` copies must not ship (different image,
+unreachable name), and that they are gone from the lab's captured rootfs. Measured 2026-11-23: they
+are still there — `usr/lib/firmware/ap6256/brcmfmac43456-sdio.bin` and `nvram_ap6256.txt` — and the
+lab's image generator still copies both into the image. This repo ships the three vendor files and
+nothing else, which is the design's side of the disagreement. The generator is not this repo's
+file, so the disagreement is reported here: **the card currently carries bytes this repo does not
+ship, and an image built from the repo's inputs will differ from the card in
+`/usr/lib/firmware/ap6256/`.**
 
 ## G7 — two overlay paths are Arch base-image enablement, not device work
 
@@ -117,18 +127,24 @@ differ from the card in `/usr/lib/firmware/ap6256/`.**
 every other file in the overlay carries a Nov 17–22 timestamp). They are in the overlay because the
 captured tree has them, and shipping them kept the overlay exactly equal to that tree while
 `tests/run-tests.sh` T4 still compared against it. They are not ours; `remote-fs.target` in particular is
-unexplained by anything in `audit-scaffolding.md`, which recorded it as an open question and
-guessed it might be `uconsole-4g-power.service` (it is not). A base-image upgrade may make them
-redundant.
+unexplained by anything in the earlier inventory of what this project installs on the device, which
+recorded it as an open question and guessed it might be `uconsole-4g-power.service` (it is not). A
+base-image upgrade may make them redundant.
 
-## G8 — `etc/default/gpsd` is project-written but the `gpsd` package is not installed
+## G8 — closed: the `gpsd` package is installed, so `etc/default/gpsd` configures it
+
+Closed 2026-11-28 with G2. The gap as it stood:
 
 `overlay/etc/default/gpsd` (339 B, dated `Nov 21 13:56`) is this project's gpsd configuration, not a
 distro default — the `gpsd` package is not in the provisioned rootfs at all (G2), so nothing else
 could have written it. It is harmless today (gpsd ignores a config it is not running), and it
 becomes load-bearing the moment G2 is fixed.
 
-## G9 — three packages the overlay's scripts need are in no package list
+## G9 — closed: the three packages are in the package list
+
+Closed 2026-11-28: `uconsole-r01-rootfs-arch`'s `provision/packages.txt` lists `libgpiod`, `iw` and
+`logrotate` (with `gpsd`, `parted` and `python`), and its build installs them as packages. The gap
+as it stood:
 
 `scripts/check-execstart.sh` only reads `Exec*=` lines, so it cannot see what a script calls.
 Found by grep on 2026-11-27, and checked against `provision/packages.txt`, `packages.lock` and the
@@ -147,8 +163,8 @@ that consumes it exists, so that they arrive as packages.
 ## G10 — units and scripts that only make sense on the lab bench still ship
 
 About 27 of the overlay's files are measurement tools (`gnss-soak`, `gnss-bisect`, `power-sweep`,
-`s2idle-test`, `gnss-boot-watch.service` and so on); 14 of them are referenced by nothing. Decision
-D25 (2026-11-26) moves them to an optional set and keeps only the status and on/off commands in
+`s2idle-test`, `gnss-boot-watch.service` and so on); 14 of them are referenced by nothing. A decision
+of 2026-11-26 moves them to an optional set and keeps only the status and on/off commands in
 the default image. Not done yet.
 
 ## The check's output, last run

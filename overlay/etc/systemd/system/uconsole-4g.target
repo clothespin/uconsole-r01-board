@@ -1,6 +1,5 @@
 [Unit]
 Description=uConsole 4G modem stack (SIM7600: power, data, GNSS)
-Documentation=file:///etc/uconsole-r01/4g.md
 # One switch for the whole extension.  The stack is OFF by default: every unit
 # below is disabled at boot, and this target is not enabled either.  When the
 # modem is wanted:

@@ -5,9 +5,9 @@
 #
 # /dev/ttyUSB<n> and /dev/ttyACM<n> are bus positions handed out in bind order: the SIM7600's
 # functions have moved between them on re-enumerations and on the 9001 -> 9011 personality change,
-# and hours of measurements were taken on the wrong port (AGENTS.md, "Device nodes get a name we
-# chose").  The names to use are the udev links of overlay/etc/udev/rules.d/70-uconsole-4g.rules:
-# /dev/sim7600/{at,nmea,modem,diag,audio} and /dev/gnss-usb.
+# and hours of measurements were taken on the wrong port.  The names to use are the udev links of
+# overlay/etc/udev/rules.d/70-uconsole-4g.rules: /dev/sim7600/{at,nmea,modem,diag,audio} and
+# /dev/gnss-usb.
 #
 # Also refused: the pre-2026-11-25 links (ttyUSB-at, ttyUSB-nmea, ...), which keyed on the interface
 # number alone and pointed at the wrong functions under 1e0e:9011, and the probing helpers that

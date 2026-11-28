@@ -13,9 +13,9 @@ provisioner, the way each kernel packaging repository consumes the patch series.
 
 | path | what it is | count |
 |---|---|---|
-| `overlay/` | every file the image needs beyond the distribution's base: systemd units, udev rules, `uconsole-r01` helpers, network/DNS config, the console font | 93 paths |
+| `overlay/` | every file the image needs beyond the distribution's base: systemd units, udev rules, `uconsole-r01` helpers, network/DNS config, the console font, the third-party licence texts | 96 paths |
 | `firmware/` | the three vendor files, `PROVENANCE.md`, `SHA256SUMS` | 3 blobs |
-| `files.sha256` | manifest of every shipped path: sha256, size, mode | 96 entries |
+| `files.sha256` | manifest of every shipped path: sha256, size, mode | 99 entries |
 | `scripts/` | `mkmanifest.sh` (regenerates the manifest), `apply-overlay.sh` (verifies, then installs), `check-device-names.sh` (no port addressed by a kernel tty name), `psf-table-to-uni.py` (makes the console's Unicode map from the font file) | 4 scripts |
 | `tests/` | `run-tests.sh`: install into scratch roots, mutate a file and prove the installer refuses, the device-name check, and offline checks of the GNSS scripts (`test-gps-enable.py`, `test-gnss-watch.py`, `test-assist.py`) | 1 runner, 3 test files |
 | `docs/GAPS.md` | what this repository does **not** reproduce, measured and reported rather than guessed | - |
@@ -74,19 +74,19 @@ indistinguishable from a broken one, so it never produces one.
 ## How it is consumed
 
 A consumer pins two things: the commit, and the sha256 of `files.sha256`, which changes whenever a
-shipped byte or mode does. On 2026-11-27 that hash is
-`20a087ba014c5da67ecf20cbe348ee37d0411a47ffb5805d2dd2d1a5cb765370`. Releases will be `board-vN`
+shipped byte or mode does. On 2026-11-28 that hash is
+`357420c6b2ea7a3418e8254e9d3dc097e5ed4f4200acc68f52c069f753439ab4`. Releases will be `board-vN`
 tags; none exists yet.
 
-## Test results (2026-11-27)
+## Test results (2026-11-28)
 
 `tests/run-tests.sh` (no root, no board; scratch under `$UC_R01_SCRATCH`): **11 passed, 0 failed,
 1 skipped**. The measured statements, verbatim:
 
 ```
-PASS  T1 apply into empty root: 96/96 manifest entries installed
+PASS  T1 apply into empty root: 99/99 manifest entries installed
 PASS  T2 second apply is idempotent (identical tree digest)
-PASS  T3 pre-existing files untouched; exactly 96 paths added
+PASS  T3 pre-existing files untouched; exactly 99 paths added
 SKIP  T4 diff vs a captured rootfs (none given: --lab-rootfs)
 PASS  T5 mutated file: exit 2, 'MANIFEST MISMATCH', nothing written
 PASS  T7 device names: overlay/ addresses no port by a ttyUSB/ttyACM number

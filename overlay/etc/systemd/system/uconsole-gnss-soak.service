@@ -1,6 +1,5 @@
 [Unit]
 Description=GNSS reception soak log (one CSV row per minute)
-Documentation=file:/root/docs/13-gps-gnss.md
 After=uconsole-4g-power.service gpsd.service
 # Not WantedBy: the soak is a diagnostic aid. Enable it explicitly when
 # reception is under investigation:  systemctl enable --now uconsole-gnss-soak

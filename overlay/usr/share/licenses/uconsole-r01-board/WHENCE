@@ -1,0 +1,31 @@
+The firmware uconsole-r01-board installs in /usr/lib/firmware/brcm/, where each file came from,
+and the terms that travel with it.  The licence texts named below are beside this file.  The
+same three files are built into the kernel of linux-uconsole-r01 (uconsole-r01-kernel-arch).
+
+File: brcmfmac43456-sdio.bin
+  Wi-Fi firmware for the BCM43456 on the R-01 (an AP6256 module).  It identifies itself as
+  "43455c5-roml/43455_sdio-pno-aoe-pktfilter-...".
+  Source: ClockworkPi's uConsole_R01_v1.3b.img, /usr/lib/firmware/brcm/brcmfmac43456-sdio.bin,
+  bytes unchanged.  This build is not in linux-firmware, in Raspberry Pi's firmware-nonfree
+  (bookworm, trixie), in armbian/firmware or in LibreELEC's firmware repositories (git blob
+  61fd45797c77, compared 2026-11-28), and it came with no licence text.
+  Licence: LICENCE.broadcom_bcm43xx - the terms linux-firmware ships Broadcom's brcmfmac firmware
+  under, and the text NetBSD ships beside its brcmfmac43456-sdio.bin.  Raspberry Pi labels its own
+  builds of this chip's firmware with Synaptics' terms instead.
+
+File: brcmfmac43456-sdio.clockwork,r-01-uconsole.txt
+  NVRAM for the same chip on this board.
+  Source: ClockworkPi's uConsole_R01_v1.3b.img, bytes unchanged, under the one name the board's
+  device tree makes brcmfmac ask for.
+  Licence: none stated by its source.  (linux-firmware carries most board NVRAM files under GPLv2,
+  where the board's maker submitted them; ClockworkPi has not submitted this one.)
+
+File: BCM4345C5.hcd
+  Bluetooth patch for the same chip: "BCM43456 37.4MHz Raspberry Pi BT5.0 [Version: 1052.1108]".
+  Source: Raspberry Pi's bluez-firmware, https://github.com/RPi-Distro/bluez-firmware, file
+  debian/firmware/broadcom/BCM4345C5.hcd on branches pios/trixie and bookworm - the same bytes
+  (git blob 762359d31ddb).
+  Licence: LICENCE.cypress, the text Raspberry Pi and Debian ship with this file.
+
+The licence texts, verbatim: LICENCE.cypress and LICENCE.broadcom_bcm43xx from linux-firmware.git,
+LICENSES/, at 66a9a75560fc (kernel.org and its GitLab mirror served the same bytes on 2026-11-28).

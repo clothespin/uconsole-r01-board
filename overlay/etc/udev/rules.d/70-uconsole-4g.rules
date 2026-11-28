@@ -9,8 +9,7 @@
 #
 # Why: the kernel hands out ttyUSB numbers in bind order, and a port still held open across a
 # re-enumeration keeps its number, so the same function has come back as ttyUSB1, ttyUSB3 and
-# ttyUSB4, and hours of measurements were taken on the wrong port (AGENTS.md, "Device nodes get a
-# name we chose").
+# ttyUSB4, and hours of measurements were taken on the wrong port.
 #
 # A port's function is fixed by the USB product id - the firmware personality, set with
 # AT+CUSBPIDSWITCH - together with the interface number; the interface number alone means nothing.

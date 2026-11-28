@@ -2,7 +2,6 @@
 # Stopped together with the modem by `systemctl stop uconsole-4g.target`.
 PartOf=uconsole-4g.target
 Description=Run the GNSS health check every 15 minutes
-Documentation=file:/root/docs/13-gps-gnss.md
 
 [Timer]
 OnBootSec=20min

@@ -33,7 +33,7 @@ Things this modem does that the usual recipes miss:
   file system; nothing hands it to the engine, with AT+CGPSXDAUTO 0 or 1, at
   download or at session start.  ``AT+CGPSXTRADATA?`` sends part 1 of 7 and then
   hangs the whole AT processor until the module is restarted.  So nothing here
-  downloads it.  (docs/13-gps-gnss.md has the traces.)
+  downloads it.
 * Assistance comes over SUPL, and only when the server is an IPv4 address.
   Unassisted, the engine runs a shallow blind search and has to decode each
   satellite's orbit off the air.  ``AT+CGPS=1,2`` (UE-based) makes the modem ask a

@@ -5,7 +5,7 @@
 *.img
 __pycache__/
 
-# first-boot state must never be capturable by accident (§2.3). These are *device* files, not repo
+# first-boot state must never be capturable by accident. These are *device* files, not repo
 # files: if one is ever written into overlay/ here, `lint`/`secrets` must still fail, so this is a
 # second line of defence only.
 overlay/etc/shadow

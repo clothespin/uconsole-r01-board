@@ -1,5 +1,5 @@
 # root is mounted by the bootloader (root=LABEL=R01_ROOT) - a label, not mmcblk0p4, because
-# the kernel's device names are its invention, not our contract (trap 128).
+# the kernel's device names are its invention, not our contract.
 #
 # p3 is mounted by hand when it is needed (r01-init reads the USE-* switches from it), and
 # by nobody at boot: a slow or failing ext4 mount there blocks multi-user for 90 s and, on a

@@ -2,7 +2,7 @@
 # Append one battery sample per invocation; driven by uconsole-battery-log.timer.
 #
 # Fields: epoch  current_uA  voltage_uV  capacity%  status
-# The AXP221's percentage is a rough estimate (see docs/14-battery-runtime.md),
+# The AXP221's percentage is a rough estimate,
 # so the current integral, not capacity%, is what the analysis uses.
 BAT=/sys/class/power_supply/axp20x-battery
 LOG=/var/log/battery-curve.log

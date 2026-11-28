@@ -2,7 +2,6 @@
 # Stopped together with the modem by `systemctl stop uconsole-4g.target`.
 PartOf=uconsole-4g.target
 Description=Run the GNSS acceptance gates and record the result
-Documentation=file:/root/docs/13-gps-gnss.md
 After=gpsd.service uconsole-4g-gps.service
 # Started by udev when the modem's NMEA port or a USB GNSS receiver appears, so a
 # receiver that is plugged in on the bench is graded without anyone typing.
