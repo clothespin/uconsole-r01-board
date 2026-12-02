@@ -13,11 +13,11 @@ provisioner, the way each kernel packaging repository consumes the patch series.
 
 | path | what it is | count |
 |---|---|---|
-| `overlay/` | every file the image needs beyond the distribution's base: systemd units, udev rules, `uconsole-r01` helpers, network/DNS config, the console font, the third-party license texts | 96 paths |
+| `overlay/` | every file the image needs beyond the distribution's base: systemd units, udev rules, `uconsole-r01` helpers, network/DNS config, the console font, kmscon's configuration, `uconsole.txt` and what reads it (below), the third-party license texts | 101 paths |
 | `firmware/` | the three vendor files, `PROVENANCE.md`, `SHA256SUMS` | 3 blobs |
-| `files.sha256` | manifest of every shipped path: sha256, size, mode | 99 entries |
+| `files.sha256` | manifest of every shipped path: sha256, size, mode | 104 entries |
 | `scripts/` | `mkmanifest.sh` (regenerates the manifest), `apply-overlay.sh` (verifies, then installs), `check-device-names.sh` (no port addressed by a kernel tty name), `psf-table-to-uni.py` (makes the console's Unicode map from the font file) | 4 scripts |
-| `tests/` | `run-tests.sh`: install into scratch roots, mutate a file and prove the installer refuses, the device-name check, and offline checks of the GNSS scripts (`test-gps-enable.py`, `test-gnss-watch.py`, `test-assist.py`) | 1 runner, 3 test files |
+| `tests/` | `run-tests.sh`: install into scratch roots, mutate a file and prove the installer refuses, the device-name check, offline checks of the GNSS scripts (`test-gps-enable.py`, `test-gnss-watch.py`, `test-assist.py`), and `uconsole.txt` (T13 reader, T14 console generator, T15 `uconsole-config`) | 1 runner, 3 test files |
 | `docs/GAPS.md` | what this repository does **not** reproduce, measured and reported rather than guessed | - |
 
 `overlay/` maps to `<root>/`, `firmware/` to `<root>/usr/lib/firmware/brcm/`. Nothing else is
@@ -71,11 +71,40 @@ sha256sum -c firmware/SHA256SUMS
 and exits 2 on any mismatch with `MANIFEST MISMATCH` - a half-applied overlay is indistinguishable from
 a broken one, so it never produces one.
 
+## uconsole.txt: settings a user edits from any computer
+
+The image puts `overlay/usr/share/uconsole-r01/uconsole.txt` on the card's FAT partition (p2,
+`R01_EFI`), the one partition Windows, macOS or a phone can open with the card in a reader - the
+equivalent of a Raspberry Pi's `config.txt`. As shipped it sets nothing: every setting is there,
+commented out, with a line explaining it. The settings (publish plan D43):
+
+| setting | read | what it does |
+|---|---|---|
+| `console=kernel\|kmscon` | every boot | who owns tty1, the screen's login: a getty on the kernel console (default) or kmscon with CommitMono Nerd Font (`overlay/etc/kmscon/kmscon.conf`); kmscon is installed by the image and off unless asked for |
+| `hostname=`, `timezone=` | first boot only | what `r01-firstboot.conf` (`HOSTNAME=`, `TIMEZONE=`) set before; that file still works |
+
+Three pieces, all here:
+
+- `overlay/usr/lib/uconsole-r01/uconsole-txt` reads the file - straight off p2 with mtools, so it
+  works before anything is mounted. The format: `name=value`, `#` comments, names not case-sensitive,
+  the last line of a name wins, Windows line ends and a byte-order mark accepted; parsed, never sourced.
+- `overlay/usr/lib/systemd/system-generators/uconsole-console-generator` applies `console=` at every
+  boot: it wants exactly one of `getty@tty1` and `kmsconvt@tty1` into `getty.target`, in `/run` only,
+  so deleting the line is enough to go back. An enable of either in `/etc` (systemctl) wins over the
+  file. getty@tty1 is never masked, so kmscon's `OnFailure=getty@tty1` still gives a login if kmscon
+  cannot start. Anything unreadable or unknown gives the kernel console and a kernel-log line.
+- `overlay/usr/bin/uconsole-config` shows and changes the same file on the uConsole
+  (`sudo uconsole-config set console kmscon [--now]`).
+
+The rootfs repository installs kmscon, `otf-commit-mono-nerd` and mtools, and removes the base's
+`getty@tty1` enable so that the file decides; the image repository writes the file to p2 and checks
+all of that in `verify-image.sh`.
+
 ## How it is consumed
 
 A consumer pins two things: the commit, and the sha256 of `files.sha256`, which changes whenever a
-shipped byte or mode does. On 2026-11-28 that hash is
-`357420c6b2ea7a3418e8254e9d3dc097e5ed4f4200acc68f52c069f753439ab4`. Releases will be `board-vN` tags;
+shipped byte or mode does. On 2026-12-02 that hash is
+`044c5fffb6477030054bf227f9ed986eafa106991659e7ccf839f9f514b328e3`. Releases will be `board-vN` tags;
 none exists yet.
 
 ## Test results (2026-11-28)
@@ -118,7 +147,8 @@ password hash or host key, no Wi-Fi credential, no LAN address or MAC, no telnet
 `overlay/`).
 
 Green here proves: *the overlay installs and verifies, no script addresses a port by a kernel tty name,
-the GNSS scripts decide as their tests say, the three shipped blobs are the three recorded bytes, and
+the GNSS scripts decide as their tests say, `uconsole.txt` is read and written as the shipped file says
+and the console generator picks exactly one owner for tty1, the three shipped blobs are the three recorded bytes, and
 nothing secret travels in the overlay.* It does not prove that a root filesystem built with these files
 boots; that is each distribution repository's job, and none can prove Wi-Fi - QEMU has no AP6256.
 

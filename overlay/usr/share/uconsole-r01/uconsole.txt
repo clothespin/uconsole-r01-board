@@ -1,0 +1,31 @@
+# uconsole.txt - settings for Arch Linux on the uConsole R-01
+#
+# This file is on the card's small FAT partition (R01_EFI), the one any computer can open: edit it
+# with the card in a reader, before the first boot or at any time after. On the uConsole itself,
+# `sudo uconsole-config` shows and changes it.
+#
+# One setting per line, as name=value. A line starting with # is a comment: remove the # in front
+# of a setting to use it. When a name is set twice, the last line counts. A value this file does
+# not understand is ignored, with a line in the kernel log, and the default is used: a typo here
+# cannot stop the uConsole from booting.
+
+# ----- read at every boot ---------------------------------------------------------------------
+
+# The text console on the screen.
+#   kernel   the kernel's own console, with the Terminus font (the default)
+#   kmscon   kmscon, which draws with a TrueType font (CommitMono Nerd Font), so box, block and
+#            symbol characters line up - what terminal picture and map viewers such as r01-image
+#            and r01-map need
+# If kmscon cannot start, the screen falls back to the kernel console's login.
+#console=kmscon
+
+# ----- read at the first boot only ------------------------------------------------------------
+# Changing these after the first boot does nothing: use `hostnamectl set-hostname <name>` and
+# `timedatectl set-timezone <Region/City>` instead.
+
+# The uConsole's name on the network: letters, digits and hyphens, at most 63, not starting with
+# a hyphen.
+#hostname=uconsole-r01
+
+# The time zone, as a name under /usr/share/zoneinfo.
+#timezone=Europe/Berlin

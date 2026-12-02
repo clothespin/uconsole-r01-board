@@ -219,6 +219,103 @@ else
   bad "T12 watchdog: beyond the 16 s the hardware can count, so systemd would arm nothing:$wd_bad"
 fi
 
+# --- T13: uconsole.txt is read the way the shipped file says ------------------------------------
+# One reader for the generator, first boot and uconsole-config (overlay/usr/lib/uconsole-r01/
+# uconsole-txt).  The cases are what a file edited on another computer looks like: Notepad's CRLF
+# and byte-order mark, quotes, spaces, a name set twice, comments, and lines that are not settings.
+utxt=$repo/overlay/usr/lib/uconsole-r01/uconsole-txt
+t13=""
+printf '\357\273\277console = kmscon\r\n# console=kernel\r\n  #console=kernel\r\nHostName = "my-box"\r\nbad key=1\r\nno equals sign\r\nconsole="kmscon"\r\nconsole=kernel' > "$work/u1.txt"
+t13_want() { # <expected output> <expected status> <args...>
+  local want=$1 wrc=$2 got rc; shift 2
+  got=$("$utxt" "$@" 2>/dev/null); rc=$?
+  [ "$got" = "$want" ] && [ "$rc" = "$wrc" ] || t13="$t13 [$*: got '$got' exit $rc, want '$want' exit $wrc]"
+}
+UCONSOLE_TXT=$work/u1.txt t13_want kernel 0 get console          # the last of four
+UCONSOLE_TXT=$work/u1.txt t13_want my-box 0 get HOSTNAME
+UCONSOLE_TXT=$work/u1.txt t13_want "" 1 get timezone
+UCONSOLE_TXT=$work/u1.txt t13_want "$(printf 'console=kernel\nhostname=my-box')" 0 list
+UCONSOLE_TXT=$work/none.txt t13_want "" 1 get console
+: > "$work/u0.txt"; UCONSOLE_TXT=$work/u0.txt t13_want "" 1 get console
+UCONSOLE_TXT=$work/u1.txt t13_want "" 64 get 'a.*'
+# Through mtools, from a FAT made the way the image builder makes p2 (mkfs.vfat -h at p2's offset).
+if command -v mkfs.vfat >/dev/null && command -v mcopy >/dev/null; then
+  truncate -s 64M "$work/p2.img"
+  mkfs.vfat --invariant -h 69632 -n R01_EFI "$work/p2.img" >/dev/null
+  UCONSOLE_P2=$work/p2.img t13_want "" 1 get console
+  MTOOLS_SKIP_CHECK=1 mcopy -i "$work/p2.img" "$work/u1.txt" ::/uconsole.txt
+  UCONSOLE_P2=$work/p2.img t13_want kernel 0 get console
+  UCONSOLE_P2=$work/u0.txt t13_want "" 2 get console      # not a FAT: unreadable, not "unset"
+  via="and through mtools from a FAT image"
+else
+  via="(mkfs.vfat or mtools missing: the FAT path is not tested here)"
+fi
+if [ -z "$t13" ]; then ok "T13 uconsole.txt: CRLF, BOM, quotes, case, last line wins, unset/absent/unreadable told apart, $via"
+else bad "T13 uconsole.txt:$t13"; fi
+
+# --- T14: the console generator wants exactly one owner for tty1, whatever the file says ----------
+gen=$repo/overlay/usr/lib/systemd/system-generators/uconsole-console-generator
+t14=""
+t14_case() { # <label> <file content or -> <kmscon installed 0|1> </etc enable or -> <expected: getty|kmscon|none>
+  local label=$1 content=$2 inst=$3 etcwant=$4 want=$5 r=$work/gen-$1 got n
+  rm -rf "$r"; mkdir -p "$r/root/usr/bin" "$r/root/usr/lib/systemd/system" "$r/out"
+  if [ "$inst" = 1 ]; then
+    printf '#!/bin/sh\n' > "$r/root/usr/bin/kmscon"; chmod 755 "$r/root/usr/bin/kmscon"
+    : > "$r/root/usr/lib/systemd/system/kmsconvt@.service"
+  fi
+  [ "$etcwant" = - ] || { mkdir -p "$r/root/etc/systemd/system/getty.target.wants"; ln -s /usr/lib/systemd/system/getty@.service "$r/root/etc/systemd/system/getty.target.wants/$etcwant"; }
+  [ "$content" = - ] || printf '%s\n' "$content" > "$r/u.txt"
+  UCONSOLE_TXT=$r/u.txt UCONSOLE_GENERATOR_ROOT=$r/root UCONSOLE_TXT_BIN=$utxt UCONSOLE_GENERATOR_LOG=$r/log \
+    sh "$gen" "$r/out" "$r/early" "$r/late"
+  n=$(find "$r/out" -type l | wc -l | tr -d ' ')
+  if [ -L "$r/out/getty.target.wants/kmsconvt@tty1.service" ]; then got=kmscon
+  elif [ -L "$r/out/getty.target.wants/getty@tty1.service" ]; then got=getty
+  else got=none; fi
+  case $want in none) wn=0 ;; *) wn=1 ;; esac
+  [ "$got" = "$want" ] && [ "$n" = "$wn" ] || t14="$t14 [$label: got $got ($n links), want $want]"
+  case $want-$label in getty-default|getty-kernel|kmscon-*) ;; *) [ -s "$r/log" ] || t14="$t14 [$label: no log line]" ;; esac
+}
+t14_case default    -                1 - getty
+t14_case kernel     console=kernel   1 - getty
+t14_case kmscon     console=kmscon   1 - kmscon
+t14_case notinst    console=kmscon   0 - getty
+t14_case typo       console=kmscom   1 - getty
+t14_case etc-getty  console=kmscon   1 getty@tty1.service none
+t14_case etc-kmscon console=kernel   1 kmsconvt@tty1.service none
+# an unreadable p2 (not a FAT) is the kernel console, not a failed boot
+r=$work/gen-unreadable; mkdir -p "$r/out"
+UCONSOLE_P2=$work/u0.txt UCONSOLE_GENERATOR_ROOT=$work/gen-kmscon/root UCONSOLE_TXT_BIN=$utxt UCONSOLE_GENERATOR_LOG=$r/log sh "$gen" "$r/out"; grc=$?
+[ "$grc" = 0 ] && [ -L "$r/out/getty.target.wants/getty@tty1.service" ] && grep -q "could not be read" "$r/log" ||
+  t14="$t14 [unreadable p2: exit $grc, $(ls "$r/out/getty.target.wants" 2>/dev/null | tr '\n' ' ')]"
+if [ -z "$t14" ]; then ok "T14 console generator: 8 cases, one owner for tty1 each (or none when /etc chose), and a log line for every fallback"
+else bad "T14 console generator:$t14"; fi
+
+# --- T15: uconsole-config edits the file a person reads -------------------------------------------
+cfg=$repo/overlay/usr/bin/uconsole-config
+tpl=$repo/overlay/usr/share/uconsole-r01/uconsole.txt
+t15=""
+# The shipped file sets nothing: every non-blank line is a comment, so a card out of the box is
+# all defaults.
+grep -v -e '^[[:space:]]*#' -e '^[[:space:]]*$' "$tpl" | grep -q . && t15="$t15 [the template sets something]"
+export UCONSOLE_TEMPLATE=$tpl UCONSOLE_FIRSTBOOT_MARKER=$work/no-marker
+UCONSOLE_TXT=$work/c1.txt bash "$cfg" set console kmscon >/dev/null || t15="$t15 [set console kmscon failed]"
+# from the template, with the line put right under its commented example
+[ "$(grep -n -x 'console=kmscon' "$work/c1.txt" | cut -d: -f1)" = $(( $(grep -n -x '#console=kmscon' "$tpl" | cut -d: -f1) + 1 )) ] ||
+  t15="$t15 [console=kmscon is not under #console=kmscon]"
+[ "$(diff "$tpl" "$work/c1.txt" | grep -c '^[<>]')" = 1 ] || t15="$t15 [more than one line changed]"
+UCONSOLE_TXT=$work/c1.txt bash "$cfg" set console kernel >/dev/null
+[ "$(UCONSOLE_TXT=$work/c1.txt "$utxt" get console)" = kernel ] && [ "$(grep -c '^console=' "$work/c1.txt")" = 1 ] || t15="$t15 [replace]"
+printf 'console=kernel\r\nx=1\r\nconsole=kernel\r\n' > "$work/c2.txt"
+UCONSOLE_TXT=$work/c2.txt bash "$cfg" set console kmscon >/dev/null
+[ "$(cat "$work/c2.txt")" = "$(printf 'console=kmscon\r\nx=1\r')" ] || t15="$t15 [a later duplicate kept, or CRLF lost]"
+UCONSOLE_TXT=$work/c1.txt bash "$cfg" set console fancy >/dev/null 2>&1 && t15="$t15 [console=fancy accepted]"
+UCONSOLE_TXT=$work/c1.txt bash "$cfg" set hostname -x >/dev/null 2>&1 && t15="$t15 [hostname -x accepted]"
+: > "$work/marker"
+UCONSOLE_FIRSTBOOT_MARKER=$work/marker UCONSOLE_TXT=$work/c1.txt bash "$cfg" set hostname box >/dev/null 2>&1 && t15="$t15 [hostname set after the first boot]"
+unset UCONSOLE_TEMPLATE UCONSOLE_FIRSTBOOT_MARKER
+if [ -z "$t15" ]; then ok "T15 uconsole-config: the template sets nothing; set writes one line under its example, replaces, drops a later duplicate, keeps CRLF, refuses bad values"
+else bad "T15 uconsole-config:$t15"; fi
+
 echo
 echo "run-tests: $pass passed, $fail failed, $skip skipped"
 [ "$fail" -eq 0 ]

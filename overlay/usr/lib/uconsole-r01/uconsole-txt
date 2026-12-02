@@ -1,0 +1,95 @@
+#!/bin/sh
+# Read uconsole.txt, the card's own settings file, from the FAT partition (p2, R01_EFI) of the card
+# the root filesystem is on.  The console generator (every boot), the first-boot service and
+# uconsole-config all read it through this, so the file is parsed in one place.
+#
+#   uconsole-txt device       the p2 device node of the card that holds /
+#   uconsole-txt cat          the file's text, with CRs and a UTF-8 byte-order mark removed
+#   uconsole-txt get <name>   a setting's value; exit 1 when it is not set
+#   uconsole-txt list         every setting that is set, as name=value, the value in effect
+#
+# Exit 0, 1 (not set; no file means nothing is set) or 2 (the file could not be read: no p2 beside
+# the root filesystem, or no mtools).  UCONSOLE_TXT=<file> reads that file instead of p2 (a p2
+# mounted somewhere, and the tests); UCONSOLE_P2=<device or FAT image> names p2 instead of finding it.
+#
+# The format, as the shipped file explains it: one name=value per line; spaces around either are
+# ignored, and so are double quotes around the value; a line whose first non-blank character is #
+# is a comment; names are not case-sensitive; a name set twice takes the last line (as in a
+# Raspberry Pi's config.txt).  Windows line ends and a byte-order mark - what Notepad writes - are
+# accepted.  The file is parsed, never sourced: anyone with a card reader can write it.
+#
+# No mount is needed: p2 is read with mtools, so this works in a systemd generator, which runs
+# before anything is mounted and before udev has named a disk.  p2 is found from the root
+# filesystem's own device number (the partition numbered 2 on the same disk), never by a kernel
+# disk name: mmcblk0 and mmcblk1 swap between boots on this board (lab docs/07).
+set -u
+
+die2() { echo "uconsole-txt: $*" >&2; exit 2; }
+
+device() {
+	majmin=""
+	while read -r _ _ mm _ mp _; do
+		if [ "$mp" = / ]; then majmin=$mm; break; fi
+	done < /proc/self/mountinfo
+	[ -n "$majmin" ] || return 1
+	part=$(readlink -f "/sys/dev/block/$majmin") || return 1
+	[ -f "$part/partition" ] || return 1          # / is not on a partition
+	disk=${part%/*}
+	for f in "$disk"/*/partition; do
+		[ -f "$f" ] && [ "$(cat "$f")" = 2 ] || continue
+		name=${f%/partition}; name=${name##*/}
+		[ -b "/dev/$name" ] && { echo "/dev/$name"; return 0; }
+	done
+	return 1
+}
+
+# The raw file on stdout; exit 1 when there is none, 2 when it cannot be read.  Called in a command
+# substitution, so die2 ends only that subshell and its status is the caller's to read.
+raw() {
+	if [ -n "${UCONSOLE_TXT:-}" ]; then
+		[ -f "$UCONSOLE_TXT" ] || return 1
+		cat -- "$UCONSOLE_TXT"; return
+	fi
+	dev=${UCONSOLE_P2:-$(device)} || die2 "no partition 2 beside the root filesystem"
+	command -v mtype >/dev/null 2>&1 || die2 "mtype (mtools) is not installed; cannot read $dev"
+	# -i: a device instead of a drive letter; SKIP_CHECK: do not refuse a FAT whose geometry fields
+	# disagree with the device's (mkfs.vfat -h records the partition's offset on the card).
+	MTOOLS_SKIP_CHECK=1 mtype -i "$dev" ::/uconsole.txt 2>/dev/null && return 0
+	MTOOLS_SKIP_CHECK=1 mdir -i "$dev" ::/ >/dev/null 2>&1 || die2 "$dev is not a FAT file system mtools can read"
+	return 1    # readable, and no uconsole.txt on it
+}
+
+# The file's text, Windows line ends and a byte-order mark removed; raw's status.
+cleaned() {
+	text=$(raw) || return
+	printf '%s\n' "$text" | tr -d '\r' | LC_ALL=C sed '1s/^\xEF\xBB\xBF//'
+}
+
+# name=value for every setting, the last line of each name winning, names lower-cased; raw's status.
+effective() {
+	text=$(cleaned) || return
+	printf '%s\n' "$text" | awk '
+		/^[ \t]*#/ || !/=/ { next }
+		{
+			k = $0; sub(/=.*/, "", k); gsub(/^[ \t]+|[ \t]+$/, "", k); k = tolower(k)
+			if (k == "" || k ~ /[^a-z0-9_-]/) next
+			v = $0; sub(/^[^=]*=/, "", v); gsub(/^[ \t]+|[ \t]+$/, "", v)
+			if (length(v) >= 2 && substr(v, 1, 1) == "\"" && substr(v, length(v), 1) == "\"") v = substr(v, 2, length(v) - 2)
+			if (!(k in val)) order[++n] = k
+			val[k] = v
+		}
+		END { for (i = 1; i <= n; i++) print order[i] "=" val[order[i]] }'
+}
+
+case ${1:-} in
+	device) device || { echo "uconsole-txt: no partition 2 beside the root filesystem" >&2; exit 2; } ;;
+	cat) cleaned ;;
+	list) effective ;;
+	get)
+		want=$(printf '%s' "${2:?usage: uconsole-txt get <name>}" | tr '[:upper:]' '[:lower:]')
+		case $want in ''|*[!a-z0-9_-]*) echo "uconsole-txt: '$2' is not a setting name" >&2; exit 64 ;; esac
+		all=$(effective) || exit
+		line=$(printf '%s\n' "$all" | grep -m1 "^$want=") || exit 1
+		printf '%s\n' "${line#*=}" ;;
+	*) echo "usage: uconsole-txt device | cat | get <name> | list" >&2; exit 64 ;;
+esac

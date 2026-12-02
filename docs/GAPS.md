@@ -3,6 +3,8 @@
 > **2026-11-27**: this repo became `uconsole-r01-board`; the Arch package lists moved to `uconsole-r01-rootfs-arch` (as did `scripts/check-execstart.sh`). Entries that name `provision/packages.txt`, `provision/packages.lock`, or that script, refer to the file in that repo. Entries unchanged.
 >
 > 2026-11-27: operator decided the panel console: kernel's console with a login on tty1 (what the card runs) and no kmscon. `etc/kmscon/kmscon.conf` removed from overlay; console font, Unicode map and `/etc/vconsole.conf` added (image builder copied them into images from lab tree before this).
+>
+> 2026-12-02: kmscon is back as an option, off by default (publish plan D43): `etc/kmscon/kmscon.conf` returns, and `console=kmscon` in `uconsole.txt` on the card's FAT partition turns it on (README "uconsole.txt").
 
 Here, the brief is to surface gaps and not close them (a gap closed by guesswork is a fact lost). Each entry: what the command printed, what it means, who can decide. Nothing fixed here by this commit.
 

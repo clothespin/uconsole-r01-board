@@ -1,0 +1,176 @@
+#!/usr/bin/env bash
+# Show and change uconsole.txt, the settings file on the card's FAT partition (p2, R01_EFI) - the
+# file a computer with a card reader edits too, so there is one place a setting lives.
+#
+#   uconsole-config [show]                    what the file sets, and what is running
+#   uconsole-config get <name>
+#   uconsole-config set console kernel|kmscon [--now]
+#   uconsole-config set hostname|timezone <value>   (only before the first boot has read them)
+#   uconsole-config edit                      the file in $VISUAL / $EDITOR (else vim, nano, vi)
+#
+# Needs root: p2 is a raw partition, read with mtools and written through a short-lived mount.
+# `set console` also removes an enable of getty@tty1 or kmsconvt@tty1 in /etc, which would otherwise
+# win over the file (see uconsole-console-generator), and reloads systemd so the generator runs.
+# Without --now the console changes at the next boot; --now switches it at once, which ends any
+# login on the screen.
+#
+# For tests: UCONSOLE_TXT=<file> works on a plain file and runs no systemctl;
+# UCONSOLE_TEMPLATE and UCONSOLE_FIRSTBOOT_MARKER replace the two paths below.
+set -euo pipefail
+txt=/usr/lib/uconsole-r01/uconsole-txt
+[ -x "$txt" ] || txt=$(dirname "$(readlink -f "$0")")/../lib/uconsole-r01/uconsole-txt
+template=${UCONSOLE_TEMPLATE:-/usr/share/uconsole-r01/uconsole.txt}
+marker=${UCONSOLE_FIRSTBOOT_MARKER:-/root/.firstboot-done}
+wants=/etc/systemd/system/getty.target.wants
+die() { echo "uconsole-config: $*" >&2; exit 1; }
+testmode() { [ -n "${UCONSOLE_TXT:-}" ]; }
+
+need_root() { testmode || [ "$(id -u)" = 0 ] || die "needs root: sudo uconsole-config $*"; }
+
+# Run "$@" with $file naming a writable uconsole.txt (made from the template if p2 has none).
+with_file() {
+	if testmode; then
+		file=$UCONSOLE_TXT
+		[ -f "$file" ] || cp -- "$template" "$file"
+		"$@"; return
+	fi
+	local dev mp mounted=""
+	dev=$("$txt" device) || die "cannot find p2 beside the root filesystem"
+	mp=$(findmnt -n -o TARGET -S "$dev" | head -1 || true)
+	if [ -z "$mp" ]; then
+		mp=$(mktemp -d /run/uconsole-config.XXXXXX)
+		mount -t vfat -o rw "$dev" "$mp" || { rmdir "$mp"; die "cannot mount $dev"; }
+		mounted=1
+	fi
+	file=$mp/uconsole.txt
+	[ -f "$file" ] || { cp -- "$template" "$file"; echo "uconsole-config: $dev had no uconsole.txt; made one from $template"; }
+	local rc=0
+	"$@" || rc=$?
+	sync
+	if [ -n "$mounted" ]; then umount "$mp" && rmdir "$mp"; fi
+	return $rc
+}
+
+# Set name=value in $file: the first active line of that name is replaced and any later ones are
+# dropped (they would win otherwise); with none, the line goes under the file's commented example
+# (#name=...), or at the end.  Windows line ends are kept if the file has them.
+put() {
+	local name=$1 value=$2 new
+	new=$(mktemp "$(dirname "$file")/.uconsole.txt.XXXXXX")
+	awk -v k="$name" -v v="$value" '
+		function nm(s,  t) { t = s; sub(/=.*/, "", t); gsub(/^[ \t#]+|[ \t]+$/, "", t); return tolower(t) }
+		{ line[NR] = $0; l = $0; if (sub(/\r$/, "", l)) cr = 1
+		  if (l ~ /^[ \t]*#/) { if (l ~ /=/ && nm(l) == k && !example) example = NR }
+		  else if (l ~ /=/ && nm(l) == k) { active[NR] = 1; n++ } }
+		END {
+			eol = cr ? "\r" : ""; done = 0
+			for (i = 1; i <= NR; i++) {
+				if (i in active) { if (!done) { print k "=" v eol; done = 1 }; continue }
+				print line[i]
+				if (!n && i == example) { print k "=" v eol; done = 1 }
+			}
+			if (!done) print k "=" v eol
+		}' "$file" > "$new"
+	mv -f -- "$new" "$file"
+}
+
+show() {
+	local dev all rc=0 console now
+	dev=$("$txt" device 2>/dev/null || echo "?")
+	all=$("$txt" list 2>&1) || rc=$?
+	case $rc in
+		0) echo "uconsole.txt   on $dev (R01_EFI)" ;;
+		1) echo "uconsole.txt   none on $dev: every setting is its default"; all="" ;;
+		*) echo "uconsole.txt   could not be read: $all"; [ "$(id -u)" = 0 ] || echo "               (run it with sudo)"; all="" ;;
+	esac
+	console=$(sed -n 's/^console=//p' <<<"$all")
+	echo "console        ${console:-kernel}$([ -n "$console" ] && echo " (set in uconsole.txt)" || echo " (default)")"
+	now=""
+	for u in kmsconvt@tty1 getty@tty1; do
+		[ "$(systemctl is-active "$u.service" 2>/dev/null)" = active ] && now="$now $u"
+	done
+	echo "tty1 now      ${now:- nothing running}"
+	for u in getty@tty1 kmsconvt@tty1; do
+		if [ -L "$wants/$u.service" ]; then
+			echo "NOTE           $u is enabled in /etc, which wins over uconsole.txt's console="
+			echo "               (sudo uconsole-config set console <kernel|kmscon> removes that)"
+		fi
+	done
+	for k in hostname timezone; do
+		v=$(sed -n "s/^$k=//p" <<<"$all")
+		[ -n "$v" ] && echo "$(printf '%-14s' "$k") $v (first boot only)"
+	done
+	echo "hostname now   $(cat /proc/sys/kernel/hostname)"
+	echo "timezone now   $(timedatectl show -p Timezone --value 2>/dev/null || echo '?')"
+}
+
+set_console() {
+	local value=$1 now=$2 u
+	case $value in kernel|kmscon) ;; *) die "console is kernel or kmscon, not '$value'" ;; esac
+	if [ "$value" = kmscon ] && ! testmode && [ ! -x /usr/bin/kmscon ]; then
+		die "kmscon is not installed (pacman -S kmscon otf-commit-mono-nerd)"
+	fi
+	with_file put console "$value"
+	echo "uconsole.txt: console=$value"
+	testmode && return 0
+	for u in getty@tty1 kmsconvt@tty1; do
+		if [ -L "$wants/$u.service" ]; then
+			systemctl disable --quiet "$u.service"
+			echo "disabled $u in /etc, so that uconsole.txt decides"
+		fi
+	done
+	systemctl daemon-reload
+	if [ "$now" = 1 ]; then
+		case $value in
+			kmscon) systemctl start kmsconvt@tty1.service ;;
+			kernel) systemctl start getty@tty1.service ;;
+		esac
+		echo "tty1 switched to the $value console"
+	else
+		echo "the screen changes at the next boot (or now: uconsole-config set console $value --now, which ends a login on the screen)"
+	fi
+}
+
+set_firstboot() {
+	local name=$1 value=$2
+	if [ -e "$marker" ]; then
+		case $name in
+			hostname) die "hostname= is read at the first boot only, which has happened: use hostnamectl set-hostname $value" ;;
+			timezone) die "timezone= is read at the first boot only, which has happened: use timedatectl set-timezone $value" ;;
+		esac
+	fi
+	case $name in
+		hostname) [[ $value =~ ^[A-Za-z0-9][A-Za-z0-9-]{0,62}$ ]] || die "'$value' is not a host name: letters, digits, hyphens, at most 63" ;;
+		timezone) [ -f "/usr/share/zoneinfo/$value" ] || die "no time zone '$value' under /usr/share/zoneinfo" ;;
+	esac
+	with_file put "$name" "$value"
+	echo "uconsole.txt: $name=$value (read at the first boot)"
+}
+
+edit() {
+	local ed=${VISUAL:-${EDITOR:-}}
+	if [ -z "$ed" ]; then
+		for e in vim nano vi; do command -v "$e" >/dev/null && { ed=$e; break; }; done
+	fi
+	[ -n "$ed" ] || die "no editor: set EDITOR"
+	# shellcheck disable=SC2086 # EDITOR may carry arguments
+	with_file eval '$ed "$file"'
+}
+
+cmd=${1:-show}
+case $cmd in
+	show) show ;;
+	get) "$txt" get "${2:?usage: uconsole-config get <name>}" ;;
+	set)
+		name=${2:?usage: uconsole-config set <name> <value> [--now]}; value=${3:?usage: uconsole-config set $name <value>}
+		now=0; [ "${4:-}" = --now ] && now=1
+		need_root set
+		case $name in
+			console) set_console "$value" "$now" ;;
+			hostname|timezone) set_firstboot "$name" "$value" ;;
+			*) die "uconsole.txt has no setting '$name' (console, hostname, timezone)" ;;
+		esac ;;
+	edit) need_root edit; edit ;;
+	-h|--help|help) sed -n '2,18p' "$0" | sed 's/^# \{0,1\}//' ;;
+	*) die "unknown command '$cmd' (show, get, set, edit)" ;;
+esac

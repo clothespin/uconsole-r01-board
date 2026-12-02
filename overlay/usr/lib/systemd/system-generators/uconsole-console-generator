@@ -1,0 +1,68 @@
+#!/bin/sh
+# Who owns tty1, the screen's login: what `console=` in uconsole.txt asks for (publish plan D43).
+#
+#   console=kernel   a getty on the kernel console - the default, and what a missing file gives
+#   console=kmscon   kmscon (installed in the image, off unless asked for)
+#
+# A systemd generator: it runs at every boot before any unit starts, and what it writes lives in
+# /run only, so deleting the line from uconsole.txt is enough to be back on the kernel console at
+# the next boot.
+#
+# /etc wins.  If getty@tty1 or kmsconvt@tty1 is enabled in /etc/systemd/system (systemctl enable),
+# this adds nothing for tty1: whoever enabled it chose.  The image enables neither, so out of the
+# box the file decides.  Arch's systemd package enables getty@tty1 when it is installed and on
+# some upgrades; `uconsole-config` says so when that overrides the file, and fixes it when asked.
+#
+# Exactly one of the two, never both: kmsconvt@.service is Conflicts=getty@%i, and with both
+# wanted the screen ended up black with a cursor and no login (lab, 2026-11-24).  getty@tty1 is
+# never masked: kmsconvt@'s OnFailure=getty@%i is the way back to a login when kmscon cannot start.
+#
+# It never fails the boot: anything it cannot read or does not understand gives the kernel console
+# and one line in the kernel log, every boot: `sudo dmesg | grep uconsole-console-generator`.  (Not
+# `journalctl -k`, which shows the kernel's own messages and not this, a write to /dev/kmsg from
+# user space - measured in QEMU, 2026-12-02.)  Generators cannot use syslog.
+#
+# For tests: UCONSOLE_GENERATOR_ROOT prefixes /etc and /usr, UCONSOLE_TXT_BIN names the reader,
+# UCONSOLE_GENERATOR_LOG replaces /dev/kmsg.
+set -u
+out=${1:?usage: uconsole-console-generator <normal-dir> [<early-dir> <late-dir>]}
+R=${UCONSOLE_GENERATOR_ROOT:-}
+txt=${UCONSOLE_TXT_BIN:-$R/usr/lib/uconsole-r01/uconsole-txt}
+logto=${UCONSOLE_GENERATOR_LOG:-/dev/kmsg}
+log() { printf '<5>uconsole-console-generator: %s\n' "$*" >> "$logto" 2>/dev/null || printf '%s\n' "$*" >&2; }
+
+etc=$R/etc/systemd/system/getty.target.wants
+for u in getty@tty1.service kmsconvt@tty1.service; do
+	if [ -L "$etc/$u" ] || [ -e "$etc/$u" ]; then
+		log "tty1: $u is enabled in /etc/systemd/system, which wins over uconsole.txt"
+		exit 0
+	fi
+done
+
+want=kernel
+if [ -x "$txt" ]; then
+	v=$("$txt" get console 2>>"$logto"); rc=$?
+	case $rc in
+		0) case $v in
+			kernel|kmscon) want=$v ;;
+			*) log "console=$v in uconsole.txt is neither kernel nor kmscon; using the kernel console" ;;
+		   esac ;;
+		1) ;;    # not set, or no uconsole.txt: the default
+		*) log "uconsole.txt could not be read (exit $rc); using the kernel console" ;;
+	esac
+else
+	log "$txt is missing; using the kernel console"
+fi
+
+if [ "$want" = kmscon ] && { [ ! -x "$R/usr/bin/kmscon" ] || [ ! -f "$R/usr/lib/systemd/system/kmsconvt@.service" ]; }; then
+	log "console=kmscon, but kmscon is not installed (pacman -S kmscon); using the kernel console"
+	want=kernel
+fi
+
+mkdir -p "$out/getty.target.wants" || exit 0
+case $want in
+	kmscon) ln -sf /usr/lib/systemd/system/kmsconvt@.service "$out/getty.target.wants/kmsconvt@tty1.service" ;;
+	*)      ln -sf /usr/lib/systemd/system/getty@.service "$out/getty.target.wants/getty@tty1.service" ;;
+esac
+log "tty1: the $want console (uconsole.txt)"
+exit 0
